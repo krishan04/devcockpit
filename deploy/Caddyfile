@@ -1,0 +1,3 @@
+{$RELAY_DOMAIN:localhost} {
+	reverse_proxy devcockpit-relay:8443
+}

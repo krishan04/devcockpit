@@ -1,0 +1,27 @@
+# Compiled binaries
+/devcockpit
+/devcockpit-relay
+/devcockpit-helper-macos
+/liveup
+/liveup-relay
+/liveup-helper-macos
+*.exe
+
+# Dependencies
+node_modules/
+*/node_modules/
+
+# Build outputs
+extensions/vscode-companion/out/
+sidecars/macos-swift/.build/
+*.vsix
+coverage/
+*.out
+
+# OS & Editor
+.DS_Store
+Thumbs.db
+.idea/
+*.sock
+*.key
+audit.log
