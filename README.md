@@ -100,6 +100,21 @@ devcockpit wrap-shell
 ### 2. Automatic Sharing: IDE Terminals
 Run `devcockpit init` once to install the consented shell hook and install the companion extension (`extensions/vscode-companion`). Every newly opened terminal tab inside VS Code, Cursor, Windsurf, or Antigravity automatically connects to `devcockpit`.
 
+### 3. Adding Terminals from the Web UI
+Click **`+ New Terminal`** in the terminal tab bar in the browser/phone Web UI to spawn a fresh workspace shell remotely. Click **`×`** on a tab (or type `exit`) to close it.
+
+## Pairing Multiple Devices
+
+Pairing codes are **single-use** and expire after **5 minutes**. Multiple phones, tablets, and laptops can be connected simultaneously using the same daemon and relay/tunnel:
+
+1. From another terminal on your host machine while the daemon is running, run:
+   ```bash
+   devcockpit pair
+   ```
+   *(Or from any already-connected browser/phone, click **`+ Pair Device`** in the top header.)*
+2. Open the Web UI URL on your second device and enter the newly generated 6-digit code.
+3. Each paired device stores its own 30-day cryptographic credential and reconnects automatically without needing a code again.
+
 ## Commands
 
 | Command / Flag / Env Var | Description | Example |
@@ -108,12 +123,14 @@ Run `devcockpit init` once to install the consented shell hook and install the c
 | `devcockpit --daemon` | Run in the background for the workspace | `devcockpit --daemon` |
 | `devcockpit init` | Install shell hook, Telegram config, and print permission guidance | `devcockpit init` |
 | `devcockpit wrap-shell` | Wrap the current terminal PTY and attach it to the active daemon (invoked automatically by the IDE shell hook, or run manually in any terminal) | `devcockpit wrap-shell` |
+| `devcockpit pair` | Generate a fresh single-use 6-digit pairing code for adding another device (`alias: code`) | `devcockpit pair` |
 | `devcockpit status` | Show session, terminal, client, screen share, and wake lock status | `devcockpit status` |
 | `devcockpit stop` | Stop the active background session | `devcockpit stop` |
 | `devcockpit devices` | List paired browser devices and expiration status | `devcockpit devices` |
 | `devcockpit revoke <id>` | Disconnect and revoke a specific paired device | `devcockpit revoke dev_1234` |
 | `devcockpit lock` | Kill switch: stop screen share, lock input, revoke all devices | `devcockpit lock` |
 | `devcockpit uninstall` | Remove shell hook and local config/devices state | `devcockpit uninstall` |
+| `devcockpit help` | Show CLI commands and flags | `devcockpit help` |
 | `devcockpit screen start` / `stop` | Start or stop window screen sharing from CLI *(planned)* | `devcockpit screen start` |
 | `devcockpit keepawake` | Manage session wake lock behavior *(planned)* | `devcockpit keepawake` |
 | `--listen <addr>` | Override the local Web UI HTTP/WS listen address (default `127.0.0.1:7433`) | `devcockpit --listen 127.0.0.1:7434` |

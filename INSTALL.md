@@ -245,6 +245,7 @@ devcockpit --daemon --relay ""
 Manage the active session and paired devices:
 
 ```bash
+devcockpit pair                # Generate a fresh 6-digit pairing code to add another device
 devcockpit status              # Show active terminals, clients, screen share, and wake lock state
 devcockpit devices             # List paired devices with status and expiration
 devcockpit revoke <device-id>  # Immediately disconnect and revoke a single device
