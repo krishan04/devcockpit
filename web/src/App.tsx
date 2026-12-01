@@ -12,6 +12,7 @@ import {
   noiseNKInitiate,
   saveDeviceCreds,
 } from "./crypto";
+import { compileMarkdown, validateMarkdown } from "./markdown";
 
 interface TermTab {
   id: string;
@@ -74,6 +75,7 @@ export function App() {
   const [status, setStatus] = useState("Connecting...");
   const [pairingCode, setPairingCode] = useState("");
   const [needsPair, setNeedsPair] = useState(false);
+  const [newPairCode, setNewPairCode] = useState<{ code: string; expiresIn: number } | null>(null);
   const [screenError, setScreenError] = useState("");
 
   const [showKeyboard, setShowKeyboard] = useState(false);
@@ -83,6 +85,7 @@ export function App() {
   const [mobileInputText, setMobileInputText] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
   const [displayLimit, setDisplayLimit] = useState(25);
+  const [planViewMode, setPlanViewMode] = useState<"compiled" | "raw">("compiled");
 
   const termElRef = useRef<HTMLDivElement | null>(null);
   const xtermRef = useRef<Terminal | null>(null);
@@ -328,6 +331,14 @@ export function App() {
               }
               await pcRef.current.setRemoteDescription(new RTCSessionDescription(sdp));
             }
+          } else if (msg.type === "term_created" && msg.term_id) {
+            activeTermRef.current = msg.term_id;
+            setActiveTerm(msg.term_id);
+            setView("terminal");
+            sendEncrypted({ type: "resume", offsets: { [msg.term_id]: 0 } });
+            setTimeout(() => xtermRef.current?.focus(), 50);
+          } else if (msg.type === "new_pair_code" && msg.code) {
+            setNewPairCode({ code: msg.code, expiresIn: msg.expires_in || 300 });
           } else if (msg.type === "screen_error") {
             setScreenError(msg.error || "Screen share error.");
           }
@@ -551,19 +562,47 @@ export function App() {
             <button type="submit">Pair</button>
           </form>
         )}
-        <div style={{ display: "flex", gap: 6, marginLeft: "auto" }}>
+        <div style={{ display: "flex", gap: 6, marginLeft: "auto", flexWrap: "wrap" }}>
+          {!needsPair && status.startsWith("Connected") && (
+            <button
+              onClick={() => sendEncrypted({ type: "request_pair_code" })}
+              style={{ background: "#21262d", color: "#58a6ff", border: "1px solid #30363d", padding: "4px 8px", borderRadius: 4, cursor: "pointer" }}
+            >
+              + Pair Device
+            </button>
+          )}
           <button onClick={() => setView("terminal")}>Terminals ({tabs.length})</button>
           <button onClick={() => setView("plans")}>Plans ({plans.length})</button>
           <button onClick={() => setView("screen")}>Screen</button>
-          <button style={{ background: "#b62324", color: "#fff", border: "none", padding: "4px 8px", borderRadius: 4 }} onClick={() => sendEncrypted({ type: "lock" })}>Lock</button>
+          <button style={{ background: "#b62324", color: "#fff", border: "none", padding: "4px 8px", borderRadius: 4, cursor: "pointer" }} onClick={() => sendEncrypted({ type: "lock" })}>Lock</button>
         </div>
       </header>
 
+      {newPairCode && (
+        <div style={{ background: "#161b22", borderBottom: "1px solid #30363d", padding: "8px 12px", display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap", fontSize: 13 }}>
+          <span>
+            New Pairing Code (single-use, {Math.round(newPairCode.expiresIn / 60)}m):{" "}
+            <strong style={{ fontSize: 16, letterSpacing: 2, color: "#58a6ff", background: "#0d1117", padding: "2px 8px", borderRadius: 4, border: "1px solid #30363d" }}>
+              {newPairCode.code}
+            </strong>
+          </span>
+          <span style={{ color: "#8b949e" }}>
+            Open <code>{window.location.origin}</code> on your second device and enter this code.
+          </span>
+          <button
+            onClick={() => setNewPairCode(null)}
+            style={{ marginLeft: "auto", background: "#21262d", color: "#8b949e", border: "1px solid #30363d", borderRadius: 4, padding: "2px 8px", cursor: "pointer" }}
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
+
       {view === "terminal" && (
         <div style={{ flex: 1, display: "flex", flexDirection: "column", minHeight: 0 }}>
-          <div style={{ display: "flex", gap: 6, padding: "6px 12px", borderBottom: "1px solid #21262d", overflowX: "auto" }}>
+          <div style={{ display: "flex", gap: 6, padding: "6px 12px", borderBottom: "1px solid #21262d", overflowX: "auto", alignItems: "center" }}>
             {tabs.map((t) => (
-              <button
+              <div
                 key={t.id}
                 onClick={() => {
                   setActiveTerm(t.id);
@@ -572,6 +611,9 @@ export function App() {
                   }
                 }}
                 style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: 6,
                   fontWeight: t.id === activeTerm ? 700 : 400,
                   background: t.id === activeTerm ? "#1f6feb" : "#21262d",
                   color: "#e6edf3",
@@ -579,11 +621,48 @@ export function App() {
                   borderRadius: 4,
                   padding: "4px 10px",
                   cursor: "pointer",
+                  fontSize: 13,
+                  whiteSpace: "nowrap",
                 }}
               >
-                {t.title}
-              </button>
+                <span>{t.title}</span>
+                {tabs.length > 1 && (
+                  <span
+                    title="Close terminal"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      sendEncrypted({ type: "term_close", term_id: t.id });
+                    }}
+                    style={{
+                      marginLeft: 2,
+                      color: t.id === activeTerm ? "#dbeafe" : "#8b949e",
+                      fontWeight: 700,
+                      padding: "0 3px",
+                      borderRadius: 3,
+                    }}
+                  >
+                    ×
+                  </span>
+                )}
+              </div>
             ))}
+            <button
+              title="Open a new terminal"
+              onClick={() => sendEncrypted({ type: "term_create" })}
+              style={{
+                background: "#21262d",
+                color: "#58a6ff",
+                border: "1px dashed #30363d",
+                borderRadius: 4,
+                padding: "4px 10px",
+                cursor: "pointer",
+                fontSize: 13,
+                fontWeight: 600,
+                whiteSpace: "nowrap",
+              }}
+            >
+              + New Terminal
+            </button>
           </div>
           <div ref={termElRef} style={{ flex: 1, padding: 6, minHeight: 0 }} />
         </div>
@@ -664,22 +743,116 @@ export function App() {
           )}
 
           <div style={{ flex: 1, overflowY: "auto", padding: 12 }}>
-            {selectedPlan ? (
-              <div style={{ border: "1px solid #30363d", borderRadius: 8, padding: 16, background: "#0d1117" }}>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginBottom: 8, flexWrap: "wrap", gap: 8 }}>
-                  <h2 style={{ margin: 0, fontSize: 18, color: "#58a6ff" }}>{selectedPlan.title || selectedPlan.path.split("/").pop()}</h2>
-                  <span style={{ fontSize: 12, color: "#8b949e" }}>
-                    {selectedPlan.updated_at ? new Date(selectedPlan.updated_at).toLocaleString() : "Recently updated"}
-                  </span>
+            {selectedPlan ? (() => {
+              const validation = validateMarkdown(selectedPlan.content, selectedPlan.path);
+              const showCompiled = planViewMode === "compiled" && validation.valid;
+              const compiled = showCompiled ? compileMarkdown(selectedPlan.content, selectedPlan.path) : null;
+
+              return (
+                <div style={{ border: "1px solid #30363d", borderRadius: 8, padding: 16, background: "#0d1117" }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8, flexWrap: "wrap", gap: 8 }}>
+                    <h2 style={{ margin: 0, fontSize: 18, color: "#58a6ff" }}>{selectedPlan.title || selectedPlan.path.split("/").pop()}</h2>
+                    <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                      <span
+                        style={{
+                          fontSize: 11,
+                          padding: "2px 8px",
+                          borderRadius: 12,
+                          fontWeight: 600,
+                          background: !validation.valid
+                            ? "rgba(248, 81, 73, 0.15)"
+                            : validation.warnings.length > 0
+                              ? "rgba(210, 153, 34, 0.15)"
+                              : "rgba(46, 160, 67, 0.15)",
+                          color: !validation.valid
+                            ? "#ff7b72"
+                            : validation.warnings.length > 0
+                              ? "#e3b341"
+                              : "#3fb950",
+                          border: `1px solid ${!validation.valid ? "#f85149" : validation.warnings.length > 0 ? "#d29922" : "#2ea043"}`,
+                        }}
+                      >
+                        {!validation.valid
+                          ? "✕ Invalid .md"
+                          : validation.warnings.length > 0
+                            ? `⚠ Valid .md (${validation.warnings.length} warning${validation.warnings.length > 1 ? "s" : ""})`
+                            : "✓ Valid .md"}
+                      </span>
+                      <div style={{ display: "flex", border: "1px solid #30363d", borderRadius: 6, overflow: "hidden" }}>
+                        <button
+                          onClick={() => setPlanViewMode("compiled")}
+                          disabled={!validation.valid}
+                          style={{
+                            background: showCompiled ? "#1f6feb" : "#21262d",
+                            color: !validation.valid ? "#484f58" : showCompiled ? "#ffffff" : "#c9d1d9",
+                            border: "none",
+                            padding: "4px 10px",
+                            cursor: validation.valid ? "pointer" : "not-allowed",
+                            fontSize: 12,
+                            fontWeight: 600,
+                          }}
+                        >
+                          Compiled
+                        </button>
+                        <button
+                          onClick={() => setPlanViewMode("raw")}
+                          style={{
+                            background: !showCompiled ? "#1f6feb" : "#21262d",
+                            color: !showCompiled ? "#ffffff" : "#c9d1d9",
+                            border: "none",
+                            borderLeft: "1px solid #30363d",
+                            padding: "4px 10px",
+                            cursor: "pointer",
+                            fontSize: 12,
+                            fontWeight: 600,
+                          }}
+                        >
+                          Raw .md
+                        </button>
+                      </div>
+                      <span style={{ fontSize: 12, color: "#8b949e" }}>
+                        {selectedPlan.updated_at ? new Date(selectedPlan.updated_at).toLocaleString() : "Recently updated"}
+                      </span>
+                    </div>
+                  </div>
+                  <div style={{ fontSize: 12, color: "#8b949e", marginBottom: 12, fontFamily: "monospace", wordBreak: "break-all" }}>
+                    {selectedPlan.path}
+                  </div>
+
+                  {!validation.valid && (
+                    <div style={{ background: "rgba(248, 81, 73, 0.1)", border: "1px solid #f85149", color: "#ff7b72", padding: "8px 12px", borderRadius: 6, fontSize: 12, marginBottom: 12 }}>
+                      <strong>Markdown validation failed (showing raw fallback):</strong>
+                      <ul style={{ margin: "4px 0 0", paddingLeft: 18 }}>
+                        {validation.errors.map((err, idx) => (
+                          <li key={idx}>{err}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+
+                  {validation.valid && validation.warnings.length > 0 && (
+                    <div style={{ background: "rgba(210, 153, 34, 0.1)", border: "1px solid #d29922", color: "#e3b341", padding: "8px 12px", borderRadius: 6, fontSize: 12, marginBottom: 12 }}>
+                      <strong>Markdown validation warnings:</strong>
+                      <ul style={{ margin: "4px 0 0", paddingLeft: 18 }}>
+                        {validation.warnings.map((w, idx) => (
+                          <li key={idx}>{w}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+
+                  {compiled ? (
+                    <div style={{ background: "#0d1117", padding: "4px 2px", fontSize: 14, color: "#e6edf3" }}>
+                      {compiled}
+                    </div>
+                  ) : (
+                    <pre style={{ whiteSpace: "pre-wrap", fontSize: 13, background: "#161b22", padding: 14, borderRadius: 6, border: "1px solid #30363d", lineHeight: 1.5 }}>
+                      {selectedPlan.content}
+                    </pre>
+                  )}
                 </div>
-                <div style={{ fontSize: 12, color: "#8b949e", marginBottom: 16, fontFamily: "monospace", wordBreak: "break-all" }}>
-                  {selectedPlan.path}
-                </div>
-                <pre style={{ whiteSpace: "pre-wrap", fontSize: 13, background: "#161b22", padding: 14, borderRadius: 6, border: "1px solid #30363d", lineHeight: 1.5 }}>
-                  {selectedPlan.content}
-                </pre>
-              </div>
-            ) : (
+              );
+            })() : (
               <>
                 {filteredPlans.length === 0 ? (
                   <p style={{ color: "#8b949e", textAlign: "center", marginTop: 40 }}>
