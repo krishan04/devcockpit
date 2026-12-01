@@ -1059,3 +1059,150 @@ func TestLiveScreenShareSignaling(t *testing.T) {
 		t.Fatalf("send screen_stop: %v", err)
 	}
 }
+
+func TestLiveUITerminalAndPairCommand(t *testing.T) {
+	tmp := t.TempDir()
+	binDir := filepath.Join(tmp, "bin")
+	homeDir := filepath.Join(tmp, "home")
+	_ = os.MkdirAll(binDir, 0o755)
+	_ = os.MkdirAll(homeDir, 0o700)
+
+	binPath := filepath.Join(binDir, "devcockpit")
+	build := exec.Command("go", "build", "-o", binPath, ".")
+	if out, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("go build devcockpit: %v\n%s", err, string(out))
+	}
+
+	// 1. Verify --help lists `pair` command
+	helpCmd := exec.Command(binPath, "--help")
+	helpOut, _ := helpCmd.CombinedOutput()
+	if !strings.Contains(string(helpOut), "pair, code") {
+		t.Fatalf("expected --help to document pair command, got:\n%s", string(helpOut))
+	}
+
+	// 2. Verify `pair` when no daemon is active prints clear guidance (not raw dial error)
+	offlinePair := exec.Command(binPath, "pair")
+	offlinePair.Env = append(os.Environ(), "HOME="+homeDir)
+	offlineOut, err := offlinePair.CombinedOutput()
+	if err != nil {
+		t.Fatalf("offline pair command failed unexpectedly: %v\n%s", err, string(offlineOut))
+	}
+	if !strings.Contains(string(offlineOut), "No active devcockpit daemon is running") {
+		t.Fatalf("expected friendly daemon-not-running message, got:\n%s", string(offlineOut))
+	}
+
+	// 3. Start daemon and connect first client
+	_, wsURL, idPub, code, stop := startTestDaemon(t, binPath, homeDir)
+	defer stop()
+
+	c1, err := dialLiveWS(wsURL, idPub, map[string]any{"code": code, "name": "client-one"})
+	if err != nil {
+		t.Fatalf("client 1 pair failed: %v", err)
+	}
+	defer c1.conn.Close()
+
+	// Drain initial terminals message
+	if msg, err := c1.readMsg(5 * time.Second); err != nil || msg["type"] != "terminals" {
+		t.Fatalf("expected initial terminals, got %v err=%v", msg, err)
+	}
+
+	// 4. Create a second terminal from WebSocket (`term_create`)
+	if err := c1.send(map[string]any{"type": "term_create"}); err != nil {
+		t.Fatalf("send term_create: %v", err)
+	}
+
+	var createdID string
+	var sawTwoTerms bool
+	deadline := time.Now().Add(6 * time.Second)
+	for time.Now().Before(deadline) && (createdID == "" || !sawTwoTerms) {
+		msg, err := c1.readMsg(3 * time.Second)
+		if err != nil {
+			t.Fatalf("read after term_create: %v", err)
+		}
+		if msg["type"] == "term_created" {
+			createdID, _ = msg["term_id"].(string)
+		} else if msg["type"] == "terminals" {
+			if list, ok := msg["terminals"].([]any); ok && len(list) == 2 {
+				sawTwoTerms = true
+			}
+		}
+	}
+	if createdID == "" || !sawTwoTerms {
+		t.Fatalf("expected term_created and 2 terminals, createdID=%q sawTwoTerms=%v", createdID, sawTwoTerms)
+	}
+
+	// Verify command runs inside the newly created terminal
+	if err := c1.send(map[string]any{
+		"type":    "term_input",
+		"term_id": createdID,
+		"data":    "echo UI_CREATED_TERM_OK\n",
+	}); err != nil {
+		t.Fatalf("send term_input to %s: %v", createdID, err)
+	}
+	var outBuf bytes.Buffer
+	outDeadline := time.Now().Add(6 * time.Second)
+	for time.Now().Before(outDeadline) {
+		msg, err := c1.readMsg(3 * time.Second)
+		if err != nil {
+			t.Fatalf("read output from %s: %v", createdID, err)
+		}
+		if msg["type"] == "term_data" && msg["term_id"] == createdID {
+			b, _ := base64.StdEncoding.DecodeString(msg["data_b64"].(string))
+			outBuf.Write(b)
+			if strings.Contains(outBuf.String(), "UI_CREATED_TERM_OK") {
+				break
+			}
+		}
+	}
+	if !strings.Contains(outBuf.String(), "UI_CREATED_TERM_OK") {
+		t.Fatalf("missing UI_CREATED_TERM_OK in %s output: %q", createdID, outBuf.String())
+	}
+
+	// 5. Close the created terminal (`term_close`) and confirm terminals returns to 1
+	if err := c1.send(map[string]any{"type": "term_close", "term_id": createdID}); err != nil {
+		t.Fatalf("send term_close: %v", err)
+	}
+	var sawOneTerm bool
+	closeDeadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(closeDeadline) {
+		msg, err := c1.readMsg(2 * time.Second)
+		if err != nil {
+			break
+		}
+		if msg["type"] == "terminals" {
+			if list, ok := msg["terminals"].([]any); ok && len(list) == 1 {
+				sawOneTerm = true
+				break
+			}
+		}
+	}
+	if !sawOneTerm {
+		t.Fatal("expected terminals count to return to 1 after term_close")
+	}
+
+	// 6. Request a fresh pairing code via WebSocket (`request_pair_code`) and pair a 2nd device simultaneously
+	if err := c1.send(map[string]any{"type": "request_pair_code"}); err != nil {
+		t.Fatalf("send request_pair_code: %v", err)
+	}
+	var secondCode string
+	pairDeadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(pairDeadline) {
+		msg, err := c1.readMsg(2 * time.Second)
+		if err != nil {
+			t.Fatalf("read after request_pair_code: %v", err)
+		}
+		if msg["type"] == "new_pair_code" {
+			secondCode, _ = msg["code"].(string)
+			break
+		}
+	}
+	if len(secondCode) != 6 {
+		t.Fatalf("expected 6-digit new_pair_code, got %q", secondCode)
+	}
+
+	c2, err := dialLiveWS(wsURL, idPub, map[string]any{"code": secondCode, "name": "client-two"})
+	if err != nil {
+		t.Fatalf("client 2 simultaneous pair failed: %v", err)
+	}
+	defer c2.conn.Close()
+}

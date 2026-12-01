@@ -23,8 +23,8 @@ import (
 	"sync"
 	"syscall"
 	"time"
+	"unicode/utf8"
 
-	"github.com/gorilla/websocket"
 	"github.com/devcockpit/devcockpit/internal/config"
 	"github.com/devcockpit/devcockpit/internal/installer"
 	"github.com/devcockpit/devcockpit/internal/ipc"
@@ -35,6 +35,7 @@ import (
 	"github.com/devcockpit/devcockpit/internal/telegram"
 	"github.com/devcockpit/devcockpit/internal/tunnel"
 	"github.com/devcockpit/devcockpit/internal/web"
+	"github.com/gorilla/websocket"
 	"github.com/pion/webrtc/v4"
 )
 
@@ -72,16 +73,18 @@ type daemonState struct {
 	tgBot       *telegram.Bot
 	tgCoalescer *telegram.Coalescer
 
-	terms      map[string]*pty.Session
-	activeTerm string
-	clients    map[tunnel.ClientTransport]*clientSession
-	peers      map[*rtc.PeerSession]struct{}
-	peerByTr   map[tunnel.ClientTransport]*rtc.PeerSession
-	plans      map[string]PlanItem
-	idePID     uint32
-	ideTitle   string
-	screenOn   bool
-	controlOn  bool
+	terms        map[string]*pty.Session
+	activeTerm   string
+	workspaceCWD string
+	nextTermSeq  int
+	clients      map[tunnel.ClientTransport]*clientSession
+	peers        map[*rtc.PeerSession]struct{}
+	peerByTr     map[tunnel.ClientTransport]*rtc.PeerSession
+	plans        map[string]PlanItem
+	idePID       uint32
+	ideTitle     string
+	screenOn     bool
+	controlOn    bool
 }
 
 type PlanItem struct {
@@ -91,9 +94,36 @@ type PlanItem struct {
 	UpdatedAt int64  `json:"updated_at"`
 }
 
+func printUsage() {
+	fmt.Fprintf(os.Stderr, `devcockpit — Monitor and control your IDE terminals, plans, and screen remotely.
+
+Usage:
+  devcockpit [flags]                 Start daemon in foreground for current workspace
+  devcockpit <command> [args]        Run a subcommand
+
+Commands:
+  pair, code                         Generate a fresh single-use 6-digit pairing code (for adding another device)
+  devices                            List paired browser devices and their status
+  revoke <device-id>                 Disconnect and revoke a specific paired device
+  status                             Show active session, terminal, client, and screen share status
+  stop                               Stop the active background daemon
+  lock                               Kill switch: stop screen share, disable control, revoke all devices
+  wrap-shell                         Attach the current terminal PTY to the active devcockpit session
+  init                               Install shell hook, IDE extension, and optional Telegram config
+  uninstall                          Remove shell hook and local state
+  help                               Show this help message
+
+Flags:
+`)
+	flag.PrintDefaults()
+}
+
 func main() {
 	if len(os.Args) > 1 {
 		switch os.Args[1] {
+		case "help", "-h", "--help":
+			printUsage()
+			return
 		case "init":
 			runInit()
 			return
@@ -112,6 +142,9 @@ func main() {
 		case "devices":
 			runListDevices()
 			return
+		case "pair", "code":
+			runControlCmd("pair")
+			return
 		case "revoke":
 			if len(os.Args) < 3 {
 				fmt.Fprintln(os.Stderr, "Usage: devcockpit revoke <device-id>")
@@ -125,6 +158,7 @@ func main() {
 		}
 	}
 
+	flag.Usage = printUsage
 	daemonFlag := flag.Bool("daemon", false, "run in background")
 	relayFlag := flag.String("relay", config.DefaultRelayURL, "relay WebSocket URL (empty disables relay)")
 	listenFlag := flag.String("listen", "127.0.0.1:7433", "local Web UI listen address")
@@ -181,19 +215,22 @@ func main() {
 	wake.SetEnabled(cfg.KeepAwake)
 	go wake.StartMonitor(ctx)
 
+	cwd, _ := os.Getwd()
 	st := &daemonState{
-		cfg:       cfg,
-		identity:  identity,
-		devices:   devices,
-		dangerCfg: dangerCfg,
-		pairing:   pairing,
-		audit:     audit,
-		wake:      wake,
-		terms:     make(map[string]*pty.Session),
-		clients:   make(map[tunnel.ClientTransport]*clientSession),
-		peers:     make(map[*rtc.PeerSession]struct{}),
-		peerByTr:  make(map[tunnel.ClientTransport]*rtc.PeerSession),
-		plans:     make(map[string]PlanItem),
+		cfg:          cfg,
+		identity:     identity,
+		devices:      devices,
+		dangerCfg:    dangerCfg,
+		pairing:      pairing,
+		audit:        audit,
+		wake:         wake,
+		terms:        make(map[string]*pty.Session),
+		workspaceCWD: cwd,
+		nextTermSeq:  2,
+		clients:      make(map[tunnel.ClientTransport]*clientSession),
+		peers:        make(map[*rtc.PeerSession]struct{}),
+		peerByTr:     make(map[tunnel.ClientTransport]*rtc.PeerSession),
+		plans:        make(map[string]PlanItem),
 	}
 
 	st.sidecar = ipc.NewSidecarBridge(
@@ -246,7 +283,10 @@ func main() {
 	if cfg.TelegramToken != "" {
 		st.tgBot = telegram.NewBot(cfg.TelegramToken, cfg.TelegramUserID, telegram.Handlers{
 			OnPair: func(chatID, userID int64, code string) error {
-				if err := st.pairing.ConsumeCode(code); err != nil {
+				st.mu.RLock()
+				p := st.pairing
+				st.mu.RUnlock()
+				if err := p.ConsumeCode(code); err != nil {
 					return err
 				}
 				cfg.TelegramUserID = userID
@@ -278,7 +318,10 @@ func main() {
 				if err := st.startScreenShare(); err != nil {
 					return "Failed to start screen share: " + err.Error()
 				}
-				return fmt.Sprintf("Screen share active. Open your paired Web UI: http://%s/s/%s", *listenFlag, st.pairing.SessionID)
+				st.mu.RLock()
+				sid := st.pairing.SessionID
+				st.mu.RUnlock()
+				return fmt.Sprintf("Screen share active. Open your paired Web UI: http://%s/s/%s", *listenFlag, sid)
 			},
 			OnScreenStop: func() string {
 				st.stopScreenShare()
@@ -332,13 +375,12 @@ func main() {
 		}
 	}
 
-	cwd, _ := os.Getwd()
 	if err := st.spawnWorkspaceTerm("t1", cwd); err != nil {
 		log.Fatalf("spawn shell: %v", err)
 	}
 	go startPlanScanner(ctx, st, cwd)
 
-	// Local control socket for devcockpit status / stop / lock / devices / revoke
+	// Local control socket for devcockpit status / stop / lock / devices / revoke / pair
 	ctrlSock := controlSocketPath()
 	_ = os.MkdirAll(filepath.Dir(ctrlSock), 0o700)
 	_ = os.Remove(ctrlSock)
@@ -372,10 +414,13 @@ func main() {
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api/idpub", func(w http.ResponseWriter, r *http.Request) {
+		st.mu.RLock()
+		sid := st.pairing.SessionID
+		st.mu.RUnlock()
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"id_pub":     base64.RawURLEncoding.EncodeToString(identity.Public[:]),
-			"session_id": pairing.SessionID,
+			"session_id": sid,
 		})
 	})
 	mux.HandleFunc("/ws/client", st.handleClientWS)
@@ -397,6 +442,7 @@ func main() {
 	fmt.Printf("devcockpit workspace: %s\n", cwd)
 	fmt.Printf("Local Web UI (Noise NK static pubkey in #fragment): %s\n", localPairURL)
 	fmt.Printf("Pairing code (single-use, 5m, 5 attempts max): %s\n", pairing.Code)
+	fmt.Println("To pair another device later: run 'devcockpit pair' in another terminal (or click '+ Pair Device' in the Web UI).")
 	if cfg.RelayURL != "" {
 		relayWebURL := pairing.PairingURL(formatRelayBaseURL(cfg.RelayURL))
 		fmt.Printf("Relay Web UI (Noise NK static pubkey in #fragment): %s\n", relayWebURL)
@@ -419,6 +465,21 @@ func isFlagPassed(name string) bool {
 	return found
 }
 
+func (s *daemonState) refreshPairingCode() (*security.Pairing, error) {
+	p, err := security.GeneratePairing(s.identity, security.PairingTTL)
+	if err != nil {
+		return nil, err
+	}
+	s.mu.Lock()
+	if s.pairing != nil && s.pairing.SessionID != "" {
+		// Preserve active SessionID so existing relay tunnels and URLs keep routing.
+		p.SessionID = s.pairing.SessionID
+	}
+	s.pairing = p
+	s.mu.Unlock()
+	return p, nil
+}
+
 func (s *daemonState) spawnWorkspaceTerm(id, cwd string) error {
 	sess, err := pty.SpawnAndWrap(pty.SpawnConfig{
 		ID:  id,
@@ -438,7 +499,15 @@ func (s *daemonState) spawnWorkspaceTerm(id, cwd string) error {
 		OnExit: func(termID string, code int) {
 			s.mu.Lock()
 			delete(s.terms, termID)
+			if s.activeTerm == termID {
+				s.activeTerm = ""
+				for tid := range s.terms {
+					s.activeTerm = tid
+					break
+				}
+			}
 			s.mu.Unlock()
+			s.broadcastTerminalsList()
 		},
 	})
 	if err != nil {
@@ -507,7 +576,10 @@ func (s *daemonState) handleClientTransport(tr tunnel.ClientTransport) {
 			return nil, err
 		}
 		if authReq.Code != "" {
-			if err := s.pairing.ConsumeCode(authReq.Code); err != nil {
+			s.mu.RLock()
+			p := s.pairing
+			s.mu.RUnlock()
+			if err := p.ConsumeCode(authReq.Code); err != nil {
 				return nil, err
 			}
 			ttl := time.Duration(s.cfg.DeviceTTLDays) * 24 * time.Hour
@@ -662,6 +734,90 @@ func (s *daemonState) handleClientTransport(tr tunnel.ClientTransport) {
 					_ = sess.Resize(msg.Cols, msg.Rows)
 				}
 			}
+		case "term_create":
+			s.mu.Lock()
+			seq := s.nextTermSeq
+			if seq <= 1 {
+				seq = 2
+			}
+			for {
+				cand := fmt.Sprintf("t%d", seq)
+				if _, exists := s.terms[cand]; !exists {
+					s.nextTermSeq = seq + 1
+					break
+				}
+				seq++
+			}
+			newID := fmt.Sprintf("t%d", seq)
+			cwd := s.workspaceCWD
+			s.mu.Unlock()
+			if err := s.spawnWorkspaceTerm(newID, cwd); err != nil {
+				_ = cs.sendEncryptedJSON(map[string]any{
+					"type":  "term_error",
+					"error": err.Error(),
+				})
+				continue
+			}
+			_ = s.audit.Log(security.AuditEntry{
+				Channel: "web",
+				Actor:   cs.deviceID,
+				TermID:  newID,
+				Command: "term_create",
+				Status:  "created",
+			})
+			s.broadcastTerminalsList()
+			_ = cs.sendEncryptedJSON(map[string]any{
+				"type":    "term_created",
+				"term_id": newID,
+			})
+		case "term_close":
+			if msg.TermID == "" {
+				continue
+			}
+			s.mu.Lock()
+			sess := s.terms[msg.TermID]
+			if sess != nil {
+				delete(s.terms, msg.TermID)
+				if s.activeTerm == msg.TermID {
+					s.activeTerm = ""
+					for tid := range s.terms {
+						s.activeTerm = tid
+						break
+					}
+				}
+			}
+			s.mu.Unlock()
+			if sess != nil {
+				_ = sess.Close()
+				_ = s.audit.Log(security.AuditEntry{
+					Channel: "web",
+					Actor:   cs.deviceID,
+					TermID:  msg.TermID,
+					Command: "term_close",
+					Status:  "closed",
+				})
+				s.broadcastTerminalsList()
+			}
+		case "request_pair_code":
+			p, err := s.refreshPairingCode()
+			if err != nil {
+				_ = cs.sendEncryptedJSON(map[string]any{
+					"type":  "pair_code_error",
+					"error": err.Error(),
+				})
+				continue
+			}
+			_ = s.audit.Log(security.AuditEntry{
+				Channel: "web",
+				Actor:   cs.deviceID,
+				Command: "request_pair_code",
+				Status:  "issued",
+			})
+			_ = cs.sendEncryptedJSON(map[string]any{
+				"type":       "new_pair_code",
+				"code":       p.Code,
+				"expires_in": int(security.PairingTTL.Seconds()),
+			})
 		case "screen_start":
 			if err := s.startScreenShare(); err != nil {
 				_ = cs.sendEncryptedJSON(map[string]any{
@@ -748,7 +904,28 @@ func (s *daemonState) handleClientTransport(tr tunnel.ClientTransport) {
 	}
 }
 
+// validateMarkdownPlan verifies that an incoming plan file is a non-empty, valid UTF-8 .md document.
+func validateMarkdownPlan(path, content string) error {
+	if !strings.HasSuffix(strings.ToLower(strings.TrimSpace(path)), ".md") {
+		return fmt.Errorf("plan path %q is not a .md file", path)
+	}
+	if !utf8.ValidString(content) {
+		return fmt.Errorf("plan %q contains invalid UTF-8", path)
+	}
+	if strings.ContainsRune(content, '\x00') {
+		return fmt.Errorf("plan %q contains null bytes", path)
+	}
+	if strings.TrimSpace(content) == "" {
+		return fmt.Errorf("plan %q is empty", path)
+	}
+	return nil
+}
+
 func (s *daemonState) recordPlanUpdate(path, title, content string, updatedAt int64) {
+	if err := validateMarkdownPlan(path, content); err != nil {
+		log.Printf("skipping invalid plan: %v", err)
+		return
+	}
 	if updatedAt <= 0 {
 		updatedAt = time.Now().UnixMilli()
 	}
@@ -1052,7 +1229,7 @@ func (s *daemonState) revokeDevice(deviceID string) error {
 		}
 	}
 	for p := range s.peers {
-		if p.DeviceID == deviceID {
+		if p != nil && p.DeviceID == deviceID {
 			_ = p.Close()
 			delete(s.peers, p)
 		}
@@ -1108,6 +1285,13 @@ func (s *daemonState) serveControl(ln net.Listener, cancel context.CancelFunc) {
 			switch {
 			case cmd == "status":
 				_, _ = c.Write([]byte(s.statusText() + "\n"))
+			case cmd == "pair" || cmd == "code":
+				p, err := s.refreshPairingCode()
+				if err == nil {
+					_, _ = c.Write([]byte(fmt.Sprintf("New pairing code (single-use, 5m): %s\n", p.Code)))
+				} else {
+					_, _ = c.Write([]byte("error: " + err.Error() + "\n"))
+				}
 			case cmd == "lock":
 				s.lockAll()
 				_, _ = c.Write([]byte("locked\n"))
@@ -1128,9 +1312,14 @@ func (s *daemonState) serveControl(ln net.Listener, cancel context.CancelFunc) {
 }
 
 func runControlCmd(cmd string) {
-	conn, err := net.Dial("unix", controlSocketPath())
+	sock := controlSocketPath()
+	conn, err := net.Dial("unix", sock)
 	if err != nil {
-		fmt.Printf("No active devcockpit session (%v)\n", err)
+		if strings.Contains(err.Error(), "connection refused") {
+			// Remove orphaned control socket from a previously exited daemon.
+			_ = os.Remove(sock)
+		}
+		fmt.Println("No active devcockpit daemon is running. Start the daemon first with: devcockpit")
 		return
 	}
 	defer conn.Close()
