@@ -30,12 +30,13 @@ function parseInline(text: string, keyPrefix: string): React.ReactNode[] {
         <code
           key={key}
           style={{
-            background: "#21262d",
+            background: "#232325",
             padding: "2px 6px",
-            borderRadius: 4,
-            fontSize: "0.9em",
-            fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace",
-            color: "#e6edf3",
+            borderRadius: 6,
+            fontSize: "0.88em",
+            fontFamily: "var(--font-mono)",
+            color: "#ededed",
+            border: "1px solid rgba(237, 237, 237, 0.08)",
           }}
         >
           {token.slice(1, -1)}
@@ -53,14 +54,14 @@ function parseInline(text: string, keyPrefix: string): React.ReactNode[] {
             href={url}
             target="_blank"
             rel="noopener noreferrer"
-            style={{ color: "#58a6ff", textDecoration: "underline" }}
+            style={{ color: "#38bdf8", textDecoration: "underline", textUnderlineOffset: 3 }}
           >
             {label}
           </a>
         );
       } else {
         nodes.push(
-          <span key={key} style={{ color: "#8b949e" }} title="Blocked unsafe URL">
+          <span key={key} style={{ color: "#85858b" }} title="Blocked unsafe URL">
             {label}
           </span>
         );
@@ -70,13 +71,13 @@ function parseInline(text: string, keyPrefix: string): React.ReactNode[] {
       (token.startsWith("__") && token.endsWith("__"))
     ) {
       nodes.push(
-        <strong key={key} style={{ color: "#f0f6fc" }}>
+        <strong key={key} style={{ color: "#ededed", fontWeight: 600 }}>
           {parseInline(token.slice(2, -2), key)}
         </strong>
       );
     } else if (token.startsWith("~~") && token.endsWith("~~")) {
       nodes.push(
-        <del key={key} style={{ color: "#8b949e" }}>
+        <del key={key} style={{ color: "#85858b" }}>
           {parseInline(token.slice(2, -2), key)}
         </del>
       );
@@ -100,11 +101,11 @@ const ALERT_STYLES: Record<
   string,
   { border: string; bg: string; labelColor: string }
 > = {
-  NOTE: { border: "#388bfd", bg: "rgba(56, 139, 253, 0.1)", labelColor: "#58a6ff" },
-  TIP: { border: "#2ea043", bg: "rgba(46, 160, 67, 0.1)", labelColor: "#3fb950" },
-  IMPORTANT: { border: "#a371f7", bg: "rgba(163, 113, 247, 0.1)", labelColor: "#bc8cff" },
+  NOTE: { border: "#38bdf8", bg: "rgba(56, 189, 248, 0.1)", labelColor: "#7dd3fc" },
+  TIP: { border: "#4cc38a", bg: "rgba(76, 195, 138, 0.1)", labelColor: "#4cc38a" },
+  IMPORTANT: { border: "#a1a1a6", bg: "rgba(161, 161, 166, 0.1)", labelColor: "#ededed" },
   WARNING: { border: "#d29922", bg: "rgba(210, 153, 34, 0.1)", labelColor: "#e3b341" },
-  CAUTION: { border: "#f85149", bg: "rgba(248, 81, 73, 0.1)", labelColor: "#ff7b72" },
+  CAUTION: { border: "#e5484d", bg: "rgba(229, 72, 77, 0.1)", labelColor: "#ff8082" },
 };
 
 function isTableSeparator(line: string): boolean {
@@ -173,22 +174,22 @@ export function compileMarkdown(
         <div
           key={`b-${blockKey++}`}
           style={{
-            margin: "12px 0",
-            borderRadius: 6,
-            border: "1px solid #30363d",
-            background: "#161b22",
+            margin: "16px 0",
+            borderRadius: 8,
+            border: "1px solid rgba(237, 237, 237, 0.08)",
+            background: "#19191b",
             overflow: "hidden",
           }}
         >
           {lang && (
             <div
               style={{
-                padding: "4px 12px",
+                padding: "6px 12px",
                 fontSize: 11,
-                color: "#8b949e",
-                borderBottom: "1px solid #30363d",
-                background: "#0d1117",
-                fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace",
+                color: "#85858b",
+                borderBottom: "1px solid rgba(237, 237, 237, 0.08)",
+                background: "#0f0f10",
+                fontFamily: "var(--font-mono)",
               }}
             >
               {lang}
@@ -197,12 +198,12 @@ export function compileMarkdown(
           <pre
             style={{
               margin: 0,
-              padding: "12px 14px",
+              padding: "12px 16px",
               overflowX: "auto",
               fontSize: 13,
-              lineHeight: 1.5,
-              fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace",
-              color: "#e6edf3",
+              lineHeight: 1.55,
+              fontFamily: "var(--font-mono)",
+              color: "#ededed",
             }}
           >
             <code>{codeLines.join("\n")}</code>
@@ -226,11 +227,11 @@ export function compileMarkdown(
             key,
             style: {
               fontSize: sizes[level - 1],
-              fontWeight: 600,
-              color: level <= 2 ? "#f0f6fc" : "#e6edf3",
-              margin: "18px 0 8px",
-              paddingBottom: level <= 2 ? 4 : 0,
-              borderBottom: level <= 2 ? "1px solid #21262d" : "none",
+              fontWeight: 500,
+              color: "#ededed",
+              margin: "20px 0 8px",
+              paddingBottom: level <= 2 ? 8 : 0,
+              borderBottom: level <= 2 ? "1px solid rgba(237, 237, 237, 0.08)" : "none",
             },
           },
           parseInline(text, key)
@@ -245,7 +246,7 @@ export function compileMarkdown(
       elements.push(
         <hr
           key={`b-${blockKey++}`}
-          style={{ border: "none", borderTop: "1px solid #30363d", margin: "16px 0" }}
+          style={{ border: "none", borderTop: "1px solid rgba(237, 237, 237, 0.08)", margin: "20px 0" }}
         />
       );
       i++;
@@ -269,12 +270,12 @@ export function compileMarkdown(
         <blockquote
           key={key}
           style={{
-            margin: "12px 0",
-            padding: "8px 14px",
-            borderLeft: `4px solid ${alertStyle ? alertStyle.border : "#30363d"}`,
-            background: alertStyle ? alertStyle.bg : "rgba(110, 118, 129, 0.08)",
-            borderRadius: "0 6px 6px 0",
-            color: "#c9d1d9",
+            margin: "16px 0",
+            padding: "10px 16px",
+            borderLeft: `3px solid ${alertStyle ? alertStyle.border : "rgba(237, 237, 237, 0.18)"}`,
+            background: alertStyle ? alertStyle.bg : "rgba(237, 237, 237, 0.04)",
+            borderRadius: "0 8px 8px 0",
+            color: "#a1a1a6",
           }}
         >
           {alertType && alertStyle && (
@@ -320,19 +321,20 @@ export function compileMarkdown(
               width: "100%",
               borderCollapse: "collapse",
               fontSize: 13,
-              border: "1px solid #30363d",
+              border: "1px solid rgba(237, 237, 237, 0.08)",
             }}
           >
             <thead>
-              <tr style={{ background: "#161b22" }}>
+              <tr style={{ background: "#19191b" }}>
                 {headers.map((h, hIdx) => (
                   <th
                     key={`${key}-h-${hIdx}`}
                     style={{
-                      padding: "6px 10px",
-                      border: "1px solid #30363d",
+                      padding: "8px 12px",
+                      border: "1px solid rgba(237, 237, 237, 0.08)",
                       textAlign: "left",
-                      color: "#f0f6fc",
+                      fontWeight: 500,
+                      color: "#ededed",
                     }}
                   >
                     {parseInline(h, `${key}-h-${hIdx}`)}
@@ -347,9 +349,9 @@ export function compileMarkdown(
                     <td
                       key={`${key}-r-${rIdx}-c-${cIdx}`}
                       style={{
-                        padding: "6px 10px",
-                        border: "1px solid #30363d",
-                        color: "#c9d1d9",
+                        padding: "8px 12px",
+                        border: "1px solid rgba(237, 237, 237, 0.08)",
+                        color: "#a1a1a6",
                       }}
                     >
                       {parseInline(row[cIdx] ?? "", `${key}-r-${rIdx}-c-${cIdx}`)}
@@ -439,7 +441,7 @@ export function compileMarkdown(
     }
     const key = `b-${blockKey++}`;
     elements.push(
-      <p key={key} style={{ margin: "8px 0", lineHeight: 1.6, color: "#e6edf3" }}>
+      <p key={key} style={{ margin: "8px 0", lineHeight: 1.65, color: "#ededed" }}>
         {parseInline(paraLines.join(" "), key)}
       </p>
     );

@@ -13,6 +13,23 @@ import {
   saveDeviceCreds,
 } from "./crypto";
 import { compileMarkdown, validateMarkdown } from "./markdown";
+import { Button, IconButton, Keycap, SegmentedControl } from "./components/Button";
+import {
+  IconAlertTriangle,
+  IconArrowLeft,
+  IconCheck,
+  IconCopy,
+  IconFileText,
+  IconKeyboard,
+  IconLock,
+  IconMonitor,
+  IconMousePointer,
+  IconPlus,
+  IconSearch,
+  IconShield,
+  IconTerminal,
+  IconX,
+} from "./components/Icons";
 
 interface TermTab {
   id: string;
@@ -86,6 +103,7 @@ export function App() {
   const [searchQuery, setSearchQuery] = useState("");
   const [displayLimit, setDisplayLimit] = useState(25);
   const [planViewMode, setPlanViewMode] = useState<"compiled" | "raw">("compiled");
+  const [copiedPairCode, setCopiedPairCode] = useState(false);
 
   const termElRef = useRef<HTMLDivElement | null>(null);
   const xtermRef = useRef<Terminal | null>(null);
@@ -191,7 +209,8 @@ export function App() {
     const term = new Terminal({
       cursorBlink: true,
       fontSize: 13,
-      theme: { background: "#0d1117", foreground: "#e6edf3" },
+      fontFamily: "var(--font-mono)",
+      theme: { background: "#141415", foreground: "#ededed", cursor: "#38bdf8" },
     });
     const fit = new FitAddon();
     term.loadAddon(fit);
@@ -539,466 +558,713 @@ export function App() {
   });
   const visiblePlans = filteredPlans.slice(0, displayLimit);
 
+  const isConnected = status.startsWith("Connected");
+  const statusDotColor = isConnected
+    ? "var(--positive)"
+    : status.includes("error") || status.includes("Disconnected") || status.includes("Missing")
+      ? "var(--danger)"
+      : "var(--warning)";
+
   return (
-    <div style={{ display: "flex", flexDirection: "column", height: "100%" }}>
-      <header style={{ display: "flex", gap: 8, padding: "8px 12px", borderBottom: "1px solid #30363d", alignItems: "center", flexWrap: "wrap" }}>
-        <strong>devcockpit</strong>
-        <span style={{ fontSize: 12, color: "#8b949e" }}>{status}</span>
-        {needsPair && (
+    <div style={{ display: "flex", flexDirection: "column", height: "100%", background: "var(--bg-page)", color: "var(--text-primary)" }}>
+      {/* Top Instrument Header */}
+      <header
+        style={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: 12,
+          padding: "8px 16px",
+          minHeight: 52,
+          background: "var(--bg-deepest)",
+          borderBottom: "1px solid var(--border-hairline)",
+          flexWrap: "wrap",
+        }}
+      >
+        <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+          <span style={{ fontSize: 15, fontWeight: 600, letterSpacing: "-0.01em", color: "var(--text-primary)" }}>
+            devcockpit
+          </span>
+          <div
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 6,
+              padding: "4px 8px",
+              borderRadius: 6,
+              background: "var(--bg-card)",
+              border: "1px solid var(--border-hairline)",
+              fontSize: 12,
+              color: "var(--text-secondary)",
+            }}
+          >
+            <span className="dc-status-dot" style={{ background: statusDotColor }} />
+            <span className="tabular-nums">{status}</span>
+          </div>
+        </div>
+
+        <SegmentedControl
+          aria-label="Primary view"
+          value={view}
+          onChange={(v) => setView(v)}
+          options={[
+            { value: "terminal", label: "Terminals", count: tabs.length, icon: <IconTerminal size={14} /> },
+            { value: "plans", label: "Plans", count: plans.length, icon: <IconFileText size={14} /> },
+            { value: "screen", label: "Screen", icon: <IconMonitor size={14} /> },
+          ]}
+        />
+
+        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+          {!needsPair && isConnected && (
+            <Button
+              variant="secondary"
+              size="md"
+              icon={<IconPlus size={15} />}
+              onClick={() => sendEncrypted({ type: "request_pair_code" })}
+            >
+              Pair device
+            </Button>
+          )}
+          <Button
+            variant="danger"
+            size="md"
+            icon={<IconLock size={15} />}
+            onClick={() => sendEncrypted({ type: "lock" })}
+          >
+            Lock
+          </Button>
+        </div>
+      </header>
+
+      {/* New Pairing Code Banner */}
+      {newPairCode && (
+        <div
+          style={{
+            background: "var(--bg-card)",
+            borderBottom: "1px solid var(--border-hairline)",
+            padding: "8px 16px",
+            display: "flex",
+            alignItems: "center",
+            gap: 12,
+            flexWrap: "wrap",
+            fontSize: 13,
+          }}
+        >
+          <span style={{ color: "var(--text-secondary)" }}>
+            Pairing code (single-use, <span className="tabular-nums">{Math.round(newPairCode.expiresIn / 60)}m</span>):
+          </span>
+          <code
+            className="tabular-nums"
+            style={{
+              fontFamily: "var(--font-mono)",
+              fontSize: 15,
+              fontWeight: 600,
+              letterSpacing: "0.14em",
+              color: "var(--accent-text)",
+              background: "var(--bg-deepest)",
+              padding: "4px 10px",
+              borderRadius: 6,
+              border: "1px solid var(--border-hairline-strong)",
+            }}
+          >
+            {newPairCode.code}
+          </code>
+          <Button
+            variant="secondary"
+            size="sm"
+            icon={copiedPairCode ? <IconCheck size={14} /> : <IconCopy size={14} />}
+            onClick={() => {
+              navigator.clipboard?.writeText(newPairCode.code).then(() => {
+                setCopiedPairCode(true);
+                setTimeout(() => setCopiedPairCode(false), 1500);
+              }).catch(() => {});
+            }}
+          >
+            {copiedPairCode ? "Copied" : "Copy"}
+          </Button>
+          <span style={{ color: "var(--text-muted)", fontSize: 12 }}>
+            Open <code style={{ fontFamily: "var(--font-mono)", color: "var(--text-secondary)" }}>{window.location.origin}</code> on your second device
+          </span>
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => setNewPairCode(null)}
+            style={{ marginLeft: "auto" }}
+          >
+            Dismiss
+          </Button>
+        </div>
+      )}
+
+      {/* Centered Pairing Card when device is unpaired */}
+      {needsPair && (
+        <div
+          style={{
+            flex: 1,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            padding: 24,
+            background: "var(--bg-page)",
+          }}
+        >
           <form
             onSubmit={(e) => {
               e.preventDefault();
               connectWithAuth(pairingCode.trim());
             }}
-            style={{ display: "flex", gap: 6 }}
+            style={{
+              width: "100%",
+              maxWidth: 380,
+              background: "var(--bg-card)",
+              border: "1px solid var(--border-hairline-strong)",
+              borderRadius: 16,
+              padding: 24,
+              display: "flex",
+              flexDirection: "column",
+              gap: 16,
+              boxShadow: "inset 0 1px 0 rgba(255, 255, 255, 0.05)",
+            }}
           >
+            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+              <div
+                style={{
+                  width: 36,
+                  height: 36,
+                  borderRadius: 8,
+                  background: "var(--bg-raised)",
+                  border: "1px solid var(--border-hairline-strong)",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  color: "var(--accent)",
+                }}
+              >
+                <IconShield size={18} />
+              </div>
+              <div>
+                <h1 style={{ margin: 0, fontSize: 16, fontWeight: 500, color: "var(--text-primary)" }}>
+                  Pair this device
+                </h1>
+                <p style={{ margin: "2px 0 0", fontSize: 13, color: "var(--text-secondary)" }}>
+                  Enter the 6-digit code shown in your host CLI
+                </p>
+              </div>
+            </div>
+
             <input
+              className="dc-input tabular-nums"
               value={pairingCode}
               onChange={(e) => setPairingCode(e.target.value)}
-              placeholder="6-digit code"
+              placeholder="000000"
               maxLength={6}
-              style={{ width: 100 }}
+              autoFocus
+              style={{
+                height: 44,
+                fontSize: 20,
+                fontFamily: "var(--font-mono)",
+                letterSpacing: "0.24em",
+                textAlign: "center",
+              }}
             />
-            <button type="submit">Pair</button>
+
+            <Button type="submit" variant="primary" size="lg" disabled={pairingCode.trim().length === 0}>
+              Pair device
+            </Button>
           </form>
-        )}
-        <div style={{ display: "flex", gap: 6, marginLeft: "auto", flexWrap: "wrap" }}>
-          {!needsPair && status.startsWith("Connected") && (
-            <button
-              onClick={() => sendEncrypted({ type: "request_pair_code" })}
-              style={{ background: "#21262d", color: "#58a6ff", border: "1px solid #30363d", padding: "4px 8px", borderRadius: 4, cursor: "pointer" }}
-            >
-              + Pair Device
-            </button>
-          )}
-          <button onClick={() => setView("terminal")}>Terminals ({tabs.length})</button>
-          <button onClick={() => setView("plans")}>Plans ({plans.length})</button>
-          <button onClick={() => setView("screen")}>Screen</button>
-          <button style={{ background: "#b62324", color: "#fff", border: "none", padding: "4px 8px", borderRadius: 4, cursor: "pointer" }} onClick={() => sendEncrypted({ type: "lock" })}>Lock</button>
         </div>
-      </header>
+      )}
 
-      {newPairCode && (
-        <div style={{ background: "#161b22", borderBottom: "1px solid #30363d", padding: "8px 12px", display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap", fontSize: 13 }}>
-          <span>
-            New Pairing Code (single-use, {Math.round(newPairCode.expiresIn / 60)}m):{" "}
-            <strong style={{ fontSize: 16, letterSpacing: 2, color: "#58a6ff", background: "#0d1117", padding: "2px 8px", borderRadius: 4, border: "1px solid #30363d" }}>
-              {newPairCode.code}
-            </strong>
-          </span>
-          <span style={{ color: "#8b949e" }}>
-            Open <code>{window.location.origin}</code> on your second device and enter this code.
-          </span>
-          <button
-            onClick={() => setNewPairCode(null)}
-            style={{ marginLeft: "auto", background: "#21262d", color: "#8b949e", border: "1px solid #30363d", borderRadius: 4, padding: "2px 8px", cursor: "pointer" }}
+      {/* Terminal View */}
+      {!needsPair && view === "terminal" && (
+        <div style={{ flex: 1, display: "flex", flexDirection: "column", minHeight: 0 }}>
+          <div
+            style={{
+              display: "flex",
+              gap: 4,
+              padding: "6px 16px",
+              background: "var(--bg-deepest)",
+              borderBottom: "1px solid var(--border-hairline)",
+              overflowX: "auto",
+              alignItems: "center",
+            }}
           >
-            Dismiss
-          </button>
-        </div>
-      )}
-
-      {view === "terminal" && (
-        <div style={{ flex: 1, display: "flex", flexDirection: "column", minHeight: 0 }}>
-          <div style={{ display: "flex", gap: 6, padding: "6px 12px", borderBottom: "1px solid #21262d", overflowX: "auto", alignItems: "center" }}>
-            {tabs.map((t) => (
-              <div
-                key={t.id}
-                onClick={() => {
-                  setActiveTerm(t.id);
-                  if (!(t.id in offsetsRef.current)) {
-                    sendEncrypted({ type: "resume", offsets: { [t.id]: 0 } });
-                  }
-                }}
-                style={{
-                  display: "inline-flex",
-                  alignItems: "center",
-                  gap: 6,
-                  fontWeight: t.id === activeTerm ? 700 : 400,
-                  background: t.id === activeTerm ? "#1f6feb" : "#21262d",
-                  color: "#e6edf3",
-                  border: "1px solid #30363d",
-                  borderRadius: 4,
-                  padding: "4px 10px",
-                  cursor: "pointer",
-                  fontSize: 13,
-                  whiteSpace: "nowrap",
-                }}
-              >
-                <span>{t.title}</span>
-                {tabs.length > 1 && (
-                  <span
-                    title="Close terminal"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      sendEncrypted({ type: "term_close", term_id: t.id });
-                    }}
-                    style={{
-                      marginLeft: 2,
-                      color: t.id === activeTerm ? "#dbeafe" : "#8b949e",
-                      fontWeight: 700,
-                      padding: "0 3px",
-                      borderRadius: 3,
-                    }}
-                  >
-                    ×
-                  </span>
-                )}
-              </div>
-            ))}
-            <button
-              title="Open a new terminal"
-              onClick={() => sendEncrypted({ type: "term_create" })}
-              style={{
-                background: "#21262d",
-                color: "#58a6ff",
-                border: "1px dashed #30363d",
-                borderRadius: 4,
-                padding: "4px 10px",
-                cursor: "pointer",
-                fontSize: 13,
-                fontWeight: 600,
-                whiteSpace: "nowrap",
-              }}
-            >
-              + New Terminal
-            </button>
-          </div>
-          <div ref={termElRef} style={{ flex: 1, padding: 6, minHeight: 0 }} />
-        </div>
-      )}
-
-      {view === "plans" && (
-        <div style={{ flex: 1, display: "flex", flexDirection: "column", minHeight: 0 }}>
-          <div style={{ display: "flex", gap: 8, padding: "8px 12px", borderBottom: "1px solid #21262d", alignItems: "center", flexWrap: "wrap" }}>
-            <button
-              onClick={() => setView("terminal")}
-              style={{
-                background: "#21262d",
-                color: "#c9d1d9",
-                border: "1px solid #30363d",
-                borderRadius: 4,
-                padding: "4px 10px",
-                cursor: "pointer",
-                fontSize: 13,
-              }}
-            >
-              ← Back to Terminal
-            </button>
-            {selectedPlan && (
-              <button
-                onClick={() => setSelectedPlanPath(null)}
-                style={{
-                  background: "#21262d",
-                  color: "#c9d1d9",
-                  border: "1px solid #30363d",
-                  borderRadius: 4,
-                  padding: "4px 10px",
-                  cursor: "pointer",
-                  fontSize: 13,
-                }}
-              >
-                ← Back to Plans List
-              </button>
-            )}
-            <strong style={{ fontSize: 14, marginLeft: 4 }}>
-              {selectedPlan ? (selectedPlan.title || "Plan Details") : `Plans (${plans.length})`}
-            </strong>
-          </div>
-
-          {!selectedPlan && (
-            <div style={{ padding: "8px 12px", borderBottom: "1px solid #21262d", display: "flex", gap: 8, alignItems: "center" }}>
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="🔍 Search plans by title, path, or content..."
-                style={{
-                  flex: 1,
-                  background: "#0d1117",
-                  color: "#e6edf3",
-                  border: "1px solid #30363d",
-                  borderRadius: 6,
-                  padding: "6px 12px",
-                  fontSize: 13,
-                }}
-              />
-              {searchQuery && (
-                <button
-                  onClick={() => setSearchQuery("")}
-                  style={{
-                    background: "#21262d",
-                    color: "#8b949e",
-                    border: "1px solid #30363d",
-                    borderRadius: 4,
-                    padding: "4px 8px",
-                    cursor: "pointer",
-                    fontSize: 12,
+            {tabs.map((t) => {
+              const isActive = t.id === activeTerm;
+              return (
+                <div
+                  key={t.id}
+                  role="tab"
+                  aria-selected={isActive}
+                  tabIndex={0}
+                  className="dc-term-tab"
+                  onClick={() => {
+                    setActiveTerm(t.id);
+                    if (!(t.id in offsetsRef.current)) {
+                      sendEncrypted({ type: "resume", offsets: { [t.id]: 0 } });
+                    }
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      setActiveTerm(t.id);
+                    }
                   }}
                 >
-                  Clear
-                </button>
-              )}
-            </div>
-          )}
-
-          <div style={{ flex: 1, overflowY: "auto", padding: 12 }}>
-            {selectedPlan ? (() => {
-              const validation = validateMarkdown(selectedPlan.content, selectedPlan.path);
-              const showCompiled = planViewMode === "compiled" && validation.valid;
-              const compiled = showCompiled ? compileMarkdown(selectedPlan.content, selectedPlan.path) : null;
-
-              return (
-                <div style={{ border: "1px solid #30363d", borderRadius: 8, padding: 16, background: "#0d1117" }}>
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8, flexWrap: "wrap", gap: 8 }}>
-                    <h2 style={{ margin: 0, fontSize: 18, color: "#58a6ff" }}>{selectedPlan.title || selectedPlan.path.split("/").pop()}</h2>
-                    <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                      <span
-                        style={{
-                          fontSize: 11,
-                          padding: "2px 8px",
-                          borderRadius: 12,
-                          fontWeight: 600,
-                          background: !validation.valid
-                            ? "rgba(248, 81, 73, 0.15)"
-                            : validation.warnings.length > 0
-                              ? "rgba(210, 153, 34, 0.15)"
-                              : "rgba(46, 160, 67, 0.15)",
-                          color: !validation.valid
-                            ? "#ff7b72"
-                            : validation.warnings.length > 0
-                              ? "#e3b341"
-                              : "#3fb950",
-                          border: `1px solid ${!validation.valid ? "#f85149" : validation.warnings.length > 0 ? "#d29922" : "#2ea043"}`,
-                        }}
-                      >
-                        {!validation.valid
-                          ? "✕ Invalid .md"
-                          : validation.warnings.length > 0
-                            ? `⚠ Valid .md (${validation.warnings.length} warning${validation.warnings.length > 1 ? "s" : ""})`
-                            : "✓ Valid .md"}
-                      </span>
-                      <div style={{ display: "flex", border: "1px solid #30363d", borderRadius: 6, overflow: "hidden" }}>
-                        <button
-                          onClick={() => setPlanViewMode("compiled")}
-                          disabled={!validation.valid}
-                          style={{
-                            background: showCompiled ? "#1f6feb" : "#21262d",
-                            color: !validation.valid ? "#484f58" : showCompiled ? "#ffffff" : "#c9d1d9",
-                            border: "none",
-                            padding: "4px 10px",
-                            cursor: validation.valid ? "pointer" : "not-allowed",
-                            fontSize: 12,
-                            fontWeight: 600,
-                          }}
-                        >
-                          Compiled
-                        </button>
-                        <button
-                          onClick={() => setPlanViewMode("raw")}
-                          style={{
-                            background: !showCompiled ? "#1f6feb" : "#21262d",
-                            color: !showCompiled ? "#ffffff" : "#c9d1d9",
-                            border: "none",
-                            borderLeft: "1px solid #30363d",
-                            padding: "4px 10px",
-                            cursor: "pointer",
-                            fontSize: 12,
-                            fontWeight: 600,
-                          }}
-                        >
-                          Raw .md
-                        </button>
-                      </div>
-                      <span style={{ fontSize: 12, color: "#8b949e" }}>
-                        {selectedPlan.updated_at ? new Date(selectedPlan.updated_at).toLocaleString() : "Recently updated"}
-                      </span>
-                    </div>
-                  </div>
-                  <div style={{ fontSize: 12, color: "#8b949e", marginBottom: 12, fontFamily: "monospace", wordBreak: "break-all" }}>
-                    {selectedPlan.path}
-                  </div>
-
-                  {!validation.valid && (
-                    <div style={{ background: "rgba(248, 81, 73, 0.1)", border: "1px solid #f85149", color: "#ff7b72", padding: "8px 12px", borderRadius: 6, fontSize: 12, marginBottom: 12 }}>
-                      <strong>Markdown validation failed (showing raw fallback):</strong>
-                      <ul style={{ margin: "4px 0 0", paddingLeft: 18 }}>
-                        {validation.errors.map((err, idx) => (
-                          <li key={idx}>{err}</li>
-                        ))}
-                      </ul>
-                    </div>
-                  )}
-
-                  {validation.valid && validation.warnings.length > 0 && (
-                    <div style={{ background: "rgba(210, 153, 34, 0.1)", border: "1px solid #d29922", color: "#e3b341", padding: "8px 12px", borderRadius: 6, fontSize: 12, marginBottom: 12 }}>
-                      <strong>Markdown validation warnings:</strong>
-                      <ul style={{ margin: "4px 0 0", paddingLeft: 18 }}>
-                        {validation.warnings.map((w, idx) => (
-                          <li key={idx}>{w}</li>
-                        ))}
-                      </ul>
-                    </div>
-                  )}
-
-                  {compiled ? (
-                    <div style={{ background: "#0d1117", padding: "4px 2px", fontSize: 14, color: "#e6edf3" }}>
-                      {compiled}
-                    </div>
-                  ) : (
-                    <pre style={{ whiteSpace: "pre-wrap", fontSize: 13, background: "#161b22", padding: 14, borderRadius: 6, border: "1px solid #30363d", lineHeight: 1.5 }}>
-                      {selectedPlan.content}
-                    </pre>
+                  <span>{t.title}</span>
+                  {tabs.length > 1 && (
+                    <button
+                      type="button"
+                      className="dc-term-tab-close"
+                      aria-label={`Close ${t.title}`}
+                      title="Close terminal"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        sendEncrypted({ type: "term_close", term_id: t.id });
+                      }}
+                    >
+                      <IconX size={12} />
+                    </button>
                   )}
                 </div>
               );
-            })() : (
-              <>
-                {filteredPlans.length === 0 ? (
-                  <p style={{ color: "#8b949e", textAlign: "center", marginTop: 40 }}>
-                    {searchQuery ? `No plans matching "${searchQuery}"` : "No plans found in workspace or ~/.gemini/antigravity/brain."}
-                  </p>
-                ) : (
-                  <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-                    <div style={{ fontSize: 12, color: "#8b949e", marginBottom: 2 }}>
-                      Showing {Math.min(visiblePlans.length, filteredPlans.length)} of {filteredPlans.length} plans
-                      {searchQuery ? ` (filtered from ${plans.length})` : ""}
-                    </div>
-                    {visiblePlans.map((p) => (
-                      <div
-                        key={p.path}
-                        onClick={() => setSelectedPlanPath(p.path)}
-                        style={{
-                          border: "1px solid #30363d",
-                          borderRadius: 8,
-                          padding: "12px 16px",
-                          background: "#161b22",
-                          cursor: "pointer",
-                          transition: "border-color 0.15s",
-                        }}
-                        onMouseEnter={(e) => (e.currentTarget.style.borderColor = "#58a6ff")}
-                        onMouseLeave={(e) => (e.currentTarget.style.borderColor = "#30363d")}
-                      >
-                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
-                          <strong style={{ fontSize: 15, color: "#58a6ff" }}>{p.title || p.path.split("/").pop()}</strong>
-                          <span style={{ fontSize: 12, color: "#8b949e" }}>
-                            {p.updated_at ? new Date(p.updated_at).toLocaleString() : "Recently updated"}
-                          </span>
-                        </div>
-                        <div style={{ fontSize: 12, color: "#8b949e", marginBottom: 8, fontFamily: "monospace", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                          {p.path}
-                        </div>
-                        <div style={{ fontSize: 13, color: "#c9d1d9", maxHeight: 42, overflow: "hidden", textOverflow: "ellipsis", display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical" }}>
-                          {p.content.slice(0, 240)}
-                        </div>
+            })}
+            <Button
+              variant="ghost"
+              size="sm"
+              icon={<IconPlus size={14} />}
+              title="Open a new terminal"
+              onClick={() => sendEncrypted({ type: "term_create" })}
+            >
+              New terminal
+            </Button>
+          </div>
+          <div ref={termElRef} style={{ flex: 1, padding: 8, minHeight: 0, background: "var(--bg-page)" }} />
+        </div>
+      )}
+
+      {/* Plans View */}
+      {!needsPair && view === "plans" && (
+        <div style={{ flex: 1, display: "flex", flexDirection: "column", minHeight: 0 }}>
+          <div
+            style={{
+              display: "flex",
+              gap: 8,
+              padding: "8px 16px",
+              background: "var(--bg-deepest)",
+              borderBottom: "1px solid var(--border-hairline)",
+              alignItems: "center",
+              flexWrap: "wrap",
+            }}
+          >
+            {selectedPlan ? (
+              <Button
+                variant="ghost"
+                size="sm"
+                icon={<IconArrowLeft size={14} />}
+                onClick={() => setSelectedPlanPath(null)}
+              >
+                Back to plans
+              </Button>
+            ) : (
+              <Button
+                variant="ghost"
+                size="sm"
+                icon={<IconArrowLeft size={14} />}
+                onClick={() => setView("terminal")}
+              >
+                Back to terminal
+              </Button>
+            )}
+            <span style={{ color: "var(--border-hairline-strong)" }}>/</span>
+            <span style={{ fontSize: 13, fontWeight: 500, color: "var(--text-primary)" }}>
+              {selectedPlan ? (selectedPlan.title || "Plan details") : `Plans (${plans.length})`}
+            </span>
+          </div>
+
+          {!selectedPlan && (
+            <div style={{ padding: "12px 16px", borderBottom: "1px solid var(--border-hairline)", display: "flex", justifyContent: "center" }}>
+              <div style={{ width: "100%", maxWidth: 760, position: "relative", display: "flex", alignItems: "center", gap: 8 }}>
+                <div style={{ position: "relative", flex: 1 }}>
+                  <IconSearch
+                    size={15}
+                    style={{
+                      position: "absolute",
+                      left: 12,
+                      top: "50%",
+                      transform: "translateY(-50%)",
+                      color: "var(--text-muted)",
+                      pointerEvents: "none",
+                    }}
+                  />
+                  <input
+                    type="text"
+                    className="dc-input"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="Search plans"
+                    style={{ width: "100%", paddingLeft: 36, paddingRight: searchQuery ? 36 : 12 }}
+                  />
+                  {searchQuery && (
+                    <IconButton
+                      variant="ghost"
+                      size="sm"
+                      aria-label="Clear search"
+                      onClick={() => setSearchQuery("")}
+                      style={{ position: "absolute", right: 4, top: "50%", transform: "translateY(-50%)" }}
+                    >
+                      <IconX size={14} />
+                    </IconButton>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
+
+          <div style={{ flex: 1, overflowY: "auto", padding: "20px 16px" }}>
+            <div style={{ maxWidth: 760, margin: "0 auto" }}>
+              {selectedPlan ? (() => {
+                const validation = validateMarkdown(selectedPlan.content, selectedPlan.path);
+                const showCompiled = planViewMode === "compiled" && validation.valid;
+                const compiled = showCompiled ? compileMarkdown(selectedPlan.content, selectedPlan.path) : null;
+
+                return (
+                  <div
+                    style={{
+                      border: "1px solid var(--border-hairline)",
+                      borderRadius: 12,
+                      padding: 24,
+                      background: "var(--bg-card)",
+                    }}
+                  >
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 8, flexWrap: "wrap", gap: 12 }}>
+                      <h2 style={{ margin: 0, fontSize: 20, fontWeight: 500, color: "var(--text-primary)", letterSpacing: "-0.01em" }}>
+                        {selectedPlan.title || selectedPlan.path.split("/").pop()}
+                      </h2>
+                      <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                        <span
+                          className="tabular-nums"
+                          style={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: 5,
+                            fontSize: 12,
+                            padding: "4px 8px",
+                            borderRadius: 6,
+                            fontWeight: 500,
+                            background: !validation.valid
+                              ? "var(--danger-tint)"
+                              : validation.warnings.length > 0
+                                ? "var(--warning-tint)"
+                                : "var(--positive-tint)",
+                            color: !validation.valid
+                              ? "var(--danger-text)"
+                              : validation.warnings.length > 0
+                                ? "#e3b341"
+                                : "var(--positive)",
+                            border: `1px solid ${!validation.valid ? "var(--danger-border)" : validation.warnings.length > 0 ? "var(--warning-border)" : "var(--positive-border)"}`,
+                          }}
+                        >
+                          {!validation.valid ? (
+                            <>
+                              <IconX size={13} />
+                              Invalid .md
+                            </>
+                          ) : validation.warnings.length > 0 ? (
+                            <>
+                              <IconAlertTriangle size={13} />
+                              Valid .md ({validation.warnings.length})
+                            </>
+                          ) : (
+                            <>
+                              <IconCheck size={13} />
+                              Valid .md
+                            </>
+                          )}
+                        </span>
+
+                        <SegmentedControl
+                          aria-label="Plan display mode"
+                          value={showCompiled ? "compiled" : "raw"}
+                          onChange={(m) => setPlanViewMode(m)}
+                          options={[
+                            { value: "compiled", label: "Compiled", disabled: !validation.valid },
+                            { value: "raw", label: "Raw .md" },
+                          ]}
+                        />
                       </div>
-                    ))}
-                    {filteredPlans.length > displayLimit && (
-                      <div style={{ display: "flex", gap: 8, justifyContent: "center", marginTop: 12, marginBottom: 24 }}>
-                        <button
-                          onClick={() => setDisplayLimit((prev) => prev + 25)}
-                          style={{
-                            background: "#21262d",
-                            color: "#58a6ff",
-                            border: "1px solid #30363d",
-                            borderRadius: 6,
-                            padding: "8px 16px",
-                            cursor: "pointer",
-                            fontSize: 13,
-                            fontWeight: 600,
-                          }}
-                        >
-                          Load More (+25)
-                        </button>
-                        <button
-                          onClick={() => setDisplayLimit(filteredPlans.length)}
-                          style={{
-                            background: "#21262d",
-                            color: "#8b949e",
-                            border: "1px solid #30363d",
-                            borderRadius: 6,
-                            padding: "8px 16px",
-                            cursor: "pointer",
-                            fontSize: 13,
-                          }}
-                        >
-                          Show All ({filteredPlans.length})
-                        </button>
+                    </div>
+
+                    <div
+                      className="tabular-nums"
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        gap: 12,
+                        flexWrap: "wrap",
+                        fontSize: 12,
+                        color: "var(--text-muted)",
+                        marginBottom: 16,
+                        paddingBottom: 16,
+                        borderBottom: "1px solid var(--border-hairline)",
+                      }}
+                    >
+                      <span style={{ fontFamily: "var(--font-mono)", wordBreak: "break-all" }}>{selectedPlan.path}</span>
+                      <span>{selectedPlan.updated_at ? new Date(selectedPlan.updated_at).toLocaleString() : "Recently updated"}</span>
+                    </div>
+
+                    {!validation.valid && (
+                      <div
+                        style={{
+                          background: "var(--danger-tint)",
+                          border: "1px solid var(--danger-border)",
+                          color: "var(--danger-text)",
+                          padding: "12px 16px",
+                          borderRadius: 8,
+                          fontSize: 13,
+                          marginBottom: 16,
+                        }}
+                      >
+                        <strong style={{ fontWeight: 500 }}>Markdown validation failed (showing raw fallback):</strong>
+                        <ul style={{ margin: "6px 0 0", paddingLeft: 18 }}>
+                          {validation.errors.map((err, idx) => (
+                            <li key={idx}>{err}</li>
+                          ))}
+                        </ul>
                       </div>
                     )}
+
+                    {validation.valid && validation.warnings.length > 0 && (
+                      <div
+                        style={{
+                          background: "var(--warning-tint)",
+                          border: "1px solid var(--warning-border)",
+                          color: "#e3b341",
+                          padding: "12px 16px",
+                          borderRadius: 8,
+                          fontSize: 13,
+                          marginBottom: 16,
+                        }}
+                      >
+                        <strong style={{ fontWeight: 500 }}>Markdown validation warnings:</strong>
+                        <ul style={{ margin: "6px 0 0", paddingLeft: 18 }}>
+                          {validation.warnings.map((w, idx) => (
+                            <li key={idx}>{w}</li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+
+                    {compiled ? (
+                      <div style={{ fontSize: 14, color: "var(--text-primary)" }}>
+                        {compiled}
+                      </div>
+                    ) : (
+                      <pre
+                        style={{
+                          whiteSpace: "pre-wrap",
+                          fontSize: 13,
+                          fontFamily: "var(--font-mono)",
+                          background: "var(--bg-deepest)",
+                          padding: 16,
+                          borderRadius: 8,
+                          border: "1px solid var(--border-hairline)",
+                          lineHeight: 1.55,
+                          margin: 0,
+                        }}
+                      >
+                        {selectedPlan.content}
+                      </pre>
+                    )}
                   </div>
-                )}
-              </>
-            )}
+                );
+              })() : (
+                <>
+                  {filteredPlans.length === 0 ? (
+                    <p style={{ color: "var(--text-muted)", textAlign: "center", marginTop: 48, fontSize: 14 }}>
+                      {searchQuery ? `No plans matching "${searchQuery}"` : "No plans found in workspace or ~/.gemini/antigravity/brain"}
+                    </p>
+                  ) : (
+                    <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+                      <div className="tabular-nums" style={{ fontSize: 12, color: "var(--text-muted)" }}>
+                        Showing {Math.min(visiblePlans.length, filteredPlans.length)} of {filteredPlans.length} plans
+                        {searchQuery ? ` (filtered from ${plans.length})` : ""}
+                      </div>
+                      {visiblePlans.map((p) => (
+                        <button
+                          key={p.path}
+                          type="button"
+                          className="dc-plan-card"
+                          onClick={() => setSelectedPlanPath(p.path)}
+                        >
+                          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, marginBottom: 6 }}>
+                            <span style={{ fontSize: 15, fontWeight: 500, color: "var(--text-primary)" }}>
+                              {p.title || p.path.split("/").pop()}
+                            </span>
+                            <span className="tabular-nums" style={{ fontSize: 12, color: "var(--text-muted)", flexShrink: 0 }}>
+                              {p.updated_at ? new Date(p.updated_at).toLocaleString() : "Recently updated"}
+                            </span>
+                          </div>
+                          <div
+                            style={{
+                              fontSize: 12,
+                              color: "var(--text-muted)",
+                              marginBottom: 8,
+                              fontFamily: "var(--font-mono)",
+                              overflow: "hidden",
+                              textOverflow: "ellipsis",
+                              whiteSpace: "nowrap",
+                            }}
+                          >
+                            {p.path}
+                          </div>
+                          <div
+                            style={{
+                              fontSize: 13,
+                              color: "var(--text-secondary)",
+                              lineHeight: 1.5,
+                              maxHeight: 40,
+                              overflow: "hidden",
+                              textOverflow: "ellipsis",
+                              display: "-webkit-box",
+                              WebkitLineClamp: 2,
+                              WebkitBoxOrient: "vertical",
+                            }}
+                          >
+                            {p.content.slice(0, 240)}
+                          </div>
+                        </button>
+                      ))}
+                      {filteredPlans.length > displayLimit && (
+                        <div style={{ display: "flex", gap: 8, justifyContent: "center", marginTop: 12, marginBottom: 24 }}>
+                          <Button
+                            variant="secondary"
+                            size="md"
+                            onClick={() => setDisplayLimit((prev) => prev + 25)}
+                          >
+                            Load more (+25)
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            size="md"
+                            onClick={() => setDisplayLimit(filteredPlans.length)}
+                          >
+                            Show all ({filteredPlans.length})
+                          </Button>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </>
+              )}
+            </div>
           </div>
         </div>
       )}
 
-      {view === "screen" && (
-        <div style={{ flex: 1, display: "flex", flexDirection: "column", padding: 8, gap: 8, minHeight: 0 }}>
+      {/* Screen Share View */}
+      {!needsPair && view === "screen" && (
+        <div style={{ flex: 1, display: "flex", flexDirection: "column", padding: 12, gap: 12, minHeight: 0 }}>
           {screenError && (
-            <div style={{ background: "#3e1b1b", border: "1px solid #f85149", color: "#ff7b72", padding: "8px 12px", borderRadius: 6, fontSize: 13 }}>
-              ⚠️ {screenError}
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: 8,
+                background: "var(--danger-tint)",
+                border: "1px solid var(--danger-border)",
+                color: "var(--danger-text)",
+                padding: "8px 12px",
+                borderRadius: 8,
+                fontSize: 13,
+              }}
+            >
+              <IconAlertTriangle size={15} />
+              <span>{screenError}</span>
             </div>
           )}
+
           <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-            <button onClick={() => {
-              const next = !takeControl;
-              setTakeControl(next);
-              sendEncrypted({ type: "take_control", enabled: next });
-            }}>
-              {takeControl ? "Release Control (View-Only)" : "Take Control"}
-            </button>
-            <button onClick={() => { stopWebRTC(); setView("terminal"); }}>Stop Share</button>
-            <button
+            <Button
+              variant={takeControl ? "danger" : "primary"}
+              size="md"
+              onClick={() => {
+                const next = !takeControl;
+                setTakeControl(next);
+                sendEncrypted({ type: "take_control", enabled: next });
+              }}
+            >
+              {takeControl ? "Release control" : "Take control"}
+            </Button>
+
+            <Button
+              variant="toggle"
+              size="md"
+              pressed={showKeyboard}
+              icon={<IconKeyboard size={15} />}
               onClick={() => setShowKeyboard((prev) => !prev)}
-              style={{
-                background: showKeyboard ? "#1f6feb" : "#21262d",
-                color: "#e6edf3",
-                border: "1px solid #30363d",
-                borderRadius: 4,
-                padding: "4px 8px",
-                cursor: "pointer",
-                fontSize: 13,
-              }}
             >
-              ⌨️ Keyboard
-            </button>
-            <button
+              Keyboard
+            </Button>
+
+            <Button
+              variant="toggle"
+              size="md"
+              pressed={showCursor}
+              icon={<IconMousePointer size={15} />}
               onClick={() => setShowCursor((prev) => !prev)}
+            >
+              Cursor: {showCursor ? "On" : "Off"}
+            </Button>
+
+            <div
               style={{
-                background: showCursor ? "#238636" : "#21262d",
-                color: "#e6edf3",
-                border: "1px solid #30363d",
-                borderRadius: 4,
-                padding: "4px 8px",
-                cursor: "pointer",
-                fontSize: 13,
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 6,
+                fontSize: 12,
+                color: takeControl ? "var(--danger-text)" : "var(--text-secondary)",
+                padding: "0 4px",
               }}
             >
-              🖱️ Cursor: {showCursor ? "ON" : "OFF"}
-            </button>
-            <span style={{ fontSize: 12, color: takeControl ? "#f85149" : "#d29922" }}>
-              {takeControl ? "Remote Control Active" : "View-Only"}
-            </span>
+              <span
+                className="dc-status-dot"
+                style={{ background: takeControl ? "var(--danger)" : "var(--warning)" }}
+              />
+              <span>{takeControl ? "Remote control active" : "View-only"}</span>
+            </div>
+
+            <Button
+              variant="danger"
+              size="md"
+              onClick={() => {
+                stopWebRTC();
+                setView("terminal");
+              }}
+              style={{ marginLeft: "auto" }}
+            >
+              Stop share
+            </Button>
           </div>
 
-          {/* Floating / Virtual Mobile Keyboard Drawer */}
+          {/* Mobile Virtual Keyboard Drawer */}
           {showKeyboard && (
             <div
               style={{
-                background: "#161b22",
-                border: "1px solid #30363d",
-                borderRadius: 8,
-                padding: 8,
+                background: "var(--bg-card)",
+                border: "1px solid var(--border-hairline)",
+                borderRadius: 12,
+                padding: 12,
                 display: "flex",
                 flexDirection: "column",
-                gap: 6,
+                gap: 8,
               }}
             >
-              <div style={{ display: "flex", gap: 6 }}>
+              <div style={{ display: "flex", gap: 8 }}>
                 <input
                   type="text"
+                  className="dc-input"
                   value={mobileInputText}
                   onChange={(e) => setMobileInputText(e.target.value)}
                   onKeyDown={(e) => {
@@ -1015,19 +1281,12 @@ export function App() {
                       sendKeyStroke(51);
                     }
                   }}
-                  placeholder="Tap here to type on mobile keyboard..."
-                  style={{
-                    flex: 1,
-                    background: "#0d1117",
-                    color: "#e6edf3",
-                    border: "1px solid #30363d",
-                    borderRadius: 4,
-                    padding: "6px 10px",
-                    fontSize: 14,
-                  }}
+                  placeholder="Type to send text"
+                  style={{ flex: 1 }}
                 />
-                <button
-                  type="button"
+                <Button
+                  variant="primary"
+                  size="md"
                   onClick={() => {
                     if (mobileInputText) {
                       for (const char of mobileInputText) {
@@ -1036,42 +1295,23 @@ export function App() {
                       setMobileInputText("");
                     }
                   }}
-                  style={{
-                    background: "#1f6feb",
-                    color: "#fff",
-                    border: "none",
-                    borderRadius: 4,
-                    padding: "6px 12px",
-                    cursor: "pointer",
-                    fontSize: 13,
-                  }}
                 >
                   Send
-                </button>
+                </Button>
               </div>
 
-              <div style={{ display: "flex", gap: 4, flexWrap: "wrap", alignItems: "center" }}>
-                <button
-                  type="button"
+              <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+                <Keycap
+                  pressed={shiftActive}
                   onClick={() => setShiftActive((prev) => !prev)}
-                  style={{
-                    background: shiftActive ? "#1f6feb" : "#21262d",
-                    color: shiftActive ? "#ffffff" : "#c9d1d9",
-                    fontWeight: shiftActive ? 700 : 400,
-                    border: "1px solid #30363d",
-                    borderRadius: 4,
-                    padding: "4px 8px",
-                    fontSize: 12,
-                    cursor: "pointer",
-                  }}
                 >
-                  ⇧ Shift
-                </button>
+                  Shift
+                </Keycap>
                 {[
                   { label: "Esc", code: 53, str: "", mods: 0 },
                   { label: "Tab", code: 48, str: "\t", mods: 0 },
-                  { label: "Enter ⏎", code: 36, str: "\n", mods: 0 },
-                  { label: "⌫ Del", code: 51, str: "", mods: 0 },
+                  { label: "Enter", code: 36, str: "\n", mods: 0 },
+                  { label: "Del", code: 51, str: "", mods: 0 },
                   { label: "Space", code: 49, str: " ", mods: 0 },
                   { label: "↑", code: 126, str: "", mods: 0 },
                   { label: "↓", code: 125, str: "", mods: 0 },
@@ -1082,21 +1322,12 @@ export function App() {
                   { label: "⌘Z", code: 6, str: "z", mods: 0x08 },
                   { label: "⌘S", code: 1, str: "s", mods: 0x08 },
                 ].map((b) => (
-                  <button
+                  <Keycap
                     key={b.label}
                     onClick={() => sendKeyStroke(b.code, b.str, b.mods)}
-                    style={{
-                      background: "#21262d",
-                      color: "#c9d1d9",
-                      border: "1px solid #30363d",
-                      borderRadius: 4,
-                      padding: "4px 8px",
-                      fontSize: 12,
-                      cursor: "pointer",
-                    }}
                   >
                     {b.label}
-                  </button>
+                  </Keycap>
                 ))}
               </div>
             </div>
@@ -1108,8 +1339,9 @@ export function App() {
               position: "relative",
               width: "100%",
               minHeight: 0,
-              background: "#000",
-              borderRadius: 6,
+              background: "var(--bg-deepest)",
+              border: "1px solid var(--border-hairline)",
+              borderRadius: 12,
               overflow: "hidden",
               touchAction: "none",
             }}
@@ -1173,14 +1405,13 @@ export function App() {
                   position: "absolute",
                   left: `${cursorPos.x}%`,
                   top: `${cursorPos.y}%`,
-                  transform: "translate(-50%, -50%)",
+                  transform: "translate3d(-50%, -50%, 0)",
                   width: 18,
                   height: 18,
                   pointerEvents: "none",
                   display: "flex",
                   alignItems: "center",
                   justifyContent: "center",
-                  transition: "left 0.05s ease-out, top 0.05s ease-out",
                 }}
               >
                 <div
@@ -1188,9 +1419,9 @@ export function App() {
                     width: 12,
                     height: 12,
                     borderRadius: "50%",
-                    background: "rgba(255, 69, 58, 0.9)",
-                    border: "2px solid #ffffff",
-                    boxShadow: "0 0 6px rgba(0,0,0,0.8)",
+                    background: "rgba(229, 72, 77, 0.92)",
+                    border: "2px solid #ededed",
+                    boxShadow: "0 2px 6px rgba(0, 0, 0, 0.55)",
                   }}
                 />
               </div>
