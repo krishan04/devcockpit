@@ -10,8 +10,8 @@ A full local setup consists of up to four pieces:
 flowchart LR
   IDE["IDE Companion Extension\n(extensions/vscode-companion)"] -->|sets DEVCOCKPIT_IDE_HOOK=1| Hook["Shell Hook (~/.zshrc or $PROFILE)\nexec devcockpit wrap-shell"]
   IDE -->|TCP 127.0.0.1 ext.addr| Daemon["devcockpit Daemon\n(127.0.0.1:7433)"]
-  Hook -->|Unix Socket lu-*-pty.sock| Daemon
-  Manual["Any Terminal\n(devcockpit wrap-shell)"] -->|Unix Socket lu-*-pty.sock| Daemon
+  Hook -->|Unix Socket dc-*-pty.sock| Daemon
+  Manual["Any Terminal\n(devcockpit wrap-shell)"] -->|Unix Socket dc-*-pty.sock| Daemon
   Daemon -->|Unix Socket devcockpit-sc-*.sock| Sidecar["devcockpit-helper-macos\n(ScreenCaptureKit + CGEvent)"]
   Daemon -->|Embedded Web UI + Noise NK| Browser["Browser Web UI\nhttp://127.0.0.1:7433/#key"]
   Daemon -.->|Optional --relay| Relay["devcockpit-relay\n(:8443)"]
@@ -42,7 +42,14 @@ Verify the required toolchains are installed on your machine:
 
 ## 2. Build & Install from Source
 
-Run all commands below from the repository root.
+### Step 0: Clone the Repository
+
+```bash
+git clone https://github.com/krishan04/devcockpit.git
+cd devcockpit
+```
+
+Run all remaining commands below from the `devcockpit` repository root.
 
 ### Step 1: Build the Embedded Web UI
 
@@ -155,7 +162,7 @@ Run the interactive setup wizard:
 devcockpit init
 ```
 
-`devcockpit init` walks through two prompts:
+`devcockpit init` walks through two prompts and prints platform permission & online tunnel tips:
 
 1. **Guarded Shell Hook (`[y/N]`)**:
    - On macOS/Linux, appends a `# >>> devcockpit >>>` ... `# <<< devcockpit <<<` block to `~/.zshrc` (if you use `bash`, you can copy that block into `~/.bashrc` manually).
@@ -208,7 +215,7 @@ Open the printed `http://127.0.0.1:7433/#...` URL in your browser and enter the 
   ```bash
   devcockpit wrap-shell
   ```
-  This wraps that shell in a local PTY and connects it to the active daemon over the local PTY Unix socket (`lu-<hash>-pty.sock`), making it appear as a new `ide-<pid>` terminal tab in the Web UI while keeping your local terminal completely interactive.
+  This wraps that shell in a local PTY and connects it to the active daemon over the local PTY Unix socket (`dc-<hash>-pty.sock`), making it appear as a new `ide-<pid>` terminal tab in the Web UI while keeping your local terminal completely interactive.
 
 ### Mode B: Self-Hosted Local Relay + TURN *(Optional)*
 
@@ -233,6 +240,42 @@ devcockpit --relay ws://127.0.0.1:8443
 # or via environment variable:
 DEVCOCKPIT_RELAY_URL=ws://127.0.0.1:8443 devcockpit
 ```
+
+### Mode C: Going Online Without Self-Hosting (Cloudflare Tunnel & Alternatives)
+
+Because `devcockpit` defaults to local-only (`127.0.0.1:7433`), you can expose it over HTTPS/WSS to your phone on cellular data using a tunnel in a second terminal:
+
+#### Option 1: Cloudflare Quick Tunnel *(Free, no account required)*
+
+If `cloudflared` is not installed yet:
+
+```bash
+# macOS
+brew install cloudflared
+
+# Windows (PowerShell)
+winget install Cloudflare.cloudflared
+
+# Linux (Debian/Ubuntu amd64)
+curl -fsSL https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64.deb -o /tmp/cloudflared.deb && sudo dpkg -i /tmp/cloudflared.deb
+```
+
+Start `devcockpit` in Terminal 1, then run in Terminal 2:
+
+```bash
+cloudflared tunnel --url http://127.0.0.1:7433
+```
+
+Take the printed `https://<random>.trycloudflare.com` URL and append the `/pair/<sid>#<pubkey>` path printed by `devcockpit` (or open the root tunnel URL directly). All terminal traffic remains end-to-end encrypted via Noise NK (`#pubkey` stays in your browser fragment and is never sent to Cloudflare).
+
+#### Option 2: Alternatives Without Cloudflare
+
+- **Tailscale (Private Mesh or Public Funnel):**
+  - Private (most secure): Connect both your machine and phone to Tailscale and open `http://<machine-tailscale-ip>:7433/pair/<sid>#<pubkey>`.
+  - Public URL: Run `tailscale funnel 7433`.
+- **Self-Hosted `devcockpit-relay`:** Deploy `deploy/docker-compose.yml` (`devcockpit-relay` + Caddy + `coturn`) to any VPS and run `devcockpit --relay wss://relay.yourdomain.com`.
+- **ngrok:** Run `ngrok http 7433` (requires a free ngrok account).
+- **SSH Reverse Tunnel (`ssh -R`):** Forward port `7433` to your own VPS via `ssh -R 80:localhost:7433 user@your-vps`.
 
 ### Background Daemon & Session Management
 
@@ -268,7 +311,7 @@ devcockpit stop                # Gracefully stop the background daemon
 | `~/.devcockpit/danger.json` | Optional custom dangerous-command rules overriding built-in defaults |
 | `~/.devcockpit/ext.addr` | Ephemeral loopback `host:port` written while daemon is running for the IDE extension |
 
-Control and PTY sockets live in your OS temp directory (`lu-<hash>-ctrl.sock` and `lu-<hash>-pty.sock`).
+Control and PTY sockets live in your OS temp directory (`dc-<hash>-ctrl.sock` and `dc-<hash>-pty.sock`).
 
 ---
 
@@ -316,6 +359,8 @@ go test -tags=livee2e ./cmd/devcockpit
    *(Your `identity.key` and `audit.log` in `~/.devcockpit/` are preserved unless you remove `~/.devcockpit` manually.)*
 2. Remove the installed binaries and IDE extension symlink:
    ```bash
-   rm -f /usr/local/bin/devcockpit /usr/local/bin/devcockpit-helper-macos
+   rm -f "$HOME/.local/bin/devcockpit" "$HOME/.local/bin/devcockpit-helper-macos"
+   # Or if installed to /usr/local/bin:
+   # sudo rm -f /usr/local/bin/devcockpit /usr/local/bin/devcockpit-helper-macos
    rm -f "$HOME/.vscode/extensions/devcockpit.devcockpit-companion-0.1.0"
    ```

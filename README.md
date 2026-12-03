@@ -27,18 +27,22 @@ If you are installing and running `devcockpit` directly from this repository, fo
 Quick summary:
 
 ```bash
-# 1. Build embedded frontend
+# 1. Clone the repository
+git clone https://github.com/krishan04/devcockpit.git
+cd devcockpit
+
+# 2. Build embedded frontend
 cd web && npm install && npm run build && cd ..
 
-# 2. Build and install CLI to ~/.local/bin (no sudo needed, ensure ~/.local/bin is in PATH)
+# 3. Build and install CLI to ~/.local/bin (no sudo needed, ensure ~/.local/bin is in PATH)
 mkdir -p "$HOME/.local/bin"
 go build -o "$HOME/.local/bin/devcockpit" ./cmd/devcockpit
 
-# 3. (macOS Screen Share) Copy the prebuilt or compiled native helper into PATH
+# 4. (macOS Screen Share) Copy the prebuilt or compiled native helper into PATH
 cp ./devcockpit-helper-macos "$HOME/.local/bin/devcockpit-helper-macos"
 chmod +x "$HOME/.local/bin/devcockpit-helper-macos"
 
-# 4. Run setup wizard
+# 5. Run setup wizard
 devcockpit init
 ```
 
@@ -114,6 +118,46 @@ Pairing codes are **single-use** and expire after **5 minutes**. Multiple phones
    *(Or from any already-connected browser/phone, click **`+ Pair Device`** in the top header.)*
 2. Open the Web UI URL on your second device and enter the newly generated 6-digit code.
 3. Each paired device stores its own 30-day cryptographic credential and reconnects automatically without needing a code again.
+
+## Going Online (Access from Anywhere / Cellular)
+
+By default, `devcockpit` runs in local-only mode (`127.0.0.1:7433`) for maximum privacy. To access your workspace from your phone over the internet:
+
+### Option 1: Cloudflare Quick Tunnel *(No account or server needed)*
+
+1. **Install `cloudflared`** *(skip if already installed)*:
+   ```bash
+   # macOS
+   brew install cloudflared
+
+   # Windows (PowerShell)
+   winget install Cloudflare.cloudflared
+
+   # Linux (Debian/Ubuntu)
+   curl -fsSL https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64.deb -o /tmp/cloudflared.deb && sudo dpkg -i /tmp/cloudflared.deb
+   ```
+2. **Start `devcockpit`** in Terminal 1:
+   ```bash
+   devcockpit --relay ""
+   ```
+3. **Expose local port `7433`** in Terminal 2:
+   ```bash
+   cloudflared tunnel --url http://127.0.0.1:7433
+   ```
+4. Copy the generated `https://<random>.trycloudflare.com` URL and append `/pair/<sid>#<pubkey>` from Terminal 1's output. Traffic remains end-to-end encrypted with Noise NK (Cloudflare never sees the `#pubkey` fragment or decrypted terminal output).
+
+### Option 2: Alternatives (No Cloudflare Required)
+
+- **Self-hosted `devcockpit-relay`** *(built into this repo)*: Deploy `cmd/devcockpit-relay` + Caddy (+ optional `coturn` for WebRTC screen share) using `deploy/docker-compose.yml` on any VPS, then run:
+  ```bash
+  devcockpit --relay wss://your-relay.example.com
+  ```
+- **Tailscale / Tailscale Funnel**: Access privately on your Tailnet via `http://<tailscale-ip>:7433/pair/<sid>#<pubkey>`, or expose publicly with:
+  ```bash
+  tailscale funnel 7433
+  ```
+- **ngrok**: `ngrok http 7433`
+- **SSH Reverse Tunnel** *(no extra tools)*: `ssh -R 80:localhost:7433 <your-vps>` (or an SSH tunnel provider)
 
 ## Commands
 

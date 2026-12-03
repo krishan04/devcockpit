@@ -1427,7 +1427,27 @@ func runInit() {
 	if runtime.GOOS == "darwin" {
 		fmt.Println("macOS Permissions: Ensure Screen Recording and Accessibility are granted to your Terminal/IDE app in System Settings -> Privacy & Security.")
 	}
-	fmt.Println("Setup complete. Open a fresh IDE terminal and run `devcockpit`.")
+
+	fmt.Println("\nOnline Access (optional — to access from your phone outside localhost/LAN):")
+	if _, err := exec.LookPath("cloudflared"); err != nil {
+		fmt.Println("  1. Install Cloudflare Tunnel (cloudflared):")
+		switch runtime.GOOS {
+		case "darwin":
+			fmt.Println("     brew install cloudflared")
+		case "windows":
+			fmt.Println("     winget install Cloudflare.cloudflared")
+		default:
+			fmt.Println("     See https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/")
+		}
+		fmt.Println("  2. In a second terminal while devcockpit is running, expose the local port:")
+	} else {
+		fmt.Println("  In a second terminal while devcockpit is running, expose the local port:")
+	}
+	fmt.Println("     cloudflared tunnel --url http://127.0.0.1:7433")
+	fmt.Println("     Then open https://<random>.trycloudflare.com/pair/<sid>#<pubkey> using the path from devcockpit.")
+	fmt.Println("  Alternatives (no Cloudflare): Tailscale ('tailscale funnel 7433'), ngrok ('ngrok http 7433'), or self-hosted 'devcockpit --relay <wss-url>'.")
+
+	fmt.Println("\nSetup complete. Open a fresh IDE terminal and run `devcockpit`.")
 }
 
 func runUninstall() {
