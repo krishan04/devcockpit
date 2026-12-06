@@ -90,6 +90,8 @@ type daemonState struct {
 type PlanItem struct {
 	Path      string `json:"path"`
 	Title     string `json:"title"`
+	Project   string `json:"project,omitempty"`
+	Source    string `json:"source,omitempty"`
 	Content   string `json:"content"`
 	UpdatedAt int64  `json:"updated_at"`
 }
@@ -379,7 +381,7 @@ func runDaemon(ctx context.Context, cancel context.CancelFunc, opts daemonOption
 			st.ideTitle = ev.WindowTitle
 			st.mu.Unlock()
 		case "plan_update":
-			st.recordPlanUpdate(ev.PlanPath, ev.PlanTitle, ev.PlanContent, time.Now().UnixMilli())
+			st.recordPlanUpdate(ev.PlanPath, ev.PlanTitle, ev.PlanContent, ev.Workspace, time.Now().UnixMilli())
 		case "approval_needed":
 			if st.tgBot != nil {
 				st.tgBot.PushText(fmt.Sprintf("Agent %s needs approval: %s", ev.AgentName, ev.Summary))
@@ -944,7 +946,7 @@ func validateMarkdownPlan(path, content string) error {
 	return nil
 }
 
-func (s *daemonState) recordPlanUpdate(path, title, content string, updatedAt int64) {
+func (s *daemonState) recordPlanUpdate(path, title, content, workspaceHint string, updatedAt int64) {
 	if err := validateMarkdownPlan(path, content); err != nil {
 		log.Printf("skipping invalid plan: %v", err)
 		return
@@ -952,10 +954,17 @@ func (s *daemonState) recordPlanUpdate(path, title, content string, updatedAt in
 	if updatedAt <= 0 {
 		updatedAt = time.Now().UnixMilli()
 	}
+	ws := workspaceHint
+	if ws == "" {
+		ws = s.workspaceCWD
+	}
+	project, source := inferPlanProject(path, content, ws)
 	redacted := security.RedactSecrets(content)
 	planObj := PlanItem{
 		Path:      path,
 		Title:     title,
+		Project:   project,
+		Source:    source,
 		Content:   redacted,
 		UpdatedAt: updatedAt,
 	}
@@ -1032,7 +1041,7 @@ func startPlanScanner(ctx context.Context, st *daemonState, workspaceDir string)
 						if len(content) > 64*1024 {
 							content = content[:64*1024]
 						}
-						st.recordPlanUpdate(path, info.Name(), content, info.ModTime().UnixMilli())
+						st.recordPlanUpdate(path, info.Name(), content, workspaceDir, info.ModTime().UnixMilli())
 					}
 				}
 			}
