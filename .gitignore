@@ -25,3 +25,9 @@ Thumbs.db
 *.sock
 *.key
 audit.log
+
+# Local agent, skill, and teaching notes
+.agents/
+Teachings/
+skills-lock.json
+.kilo/
