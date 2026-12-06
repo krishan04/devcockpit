@@ -16,7 +16,7 @@ Monitor and control your IDE terminals, read AI agent plans, and view or control
 
 - **OS:** macOS or Windows
 - **IDE (for companion extension):** VS Code, Cursor, Antigravity, or Windsurf (or generic OS window fallback)
-- **Optional:** A Telegram account and bot token from `@BotFather`
+- **Optional:** A Telegram account and bot token from `@BotFather` *(Note: Telegram services are currently not working; use the E2EE Web UI instead.)*
 
 ## Install
 
@@ -85,7 +85,7 @@ devcockpit init
    ```
 2. Scan the QR code or open the single-use pairing link shown in your terminal (it expires in a few minutes).
 3. View and control your workspace terminals in the browser Web UI.
-4. *(Optional)* Pair Telegram by sending `/pair <code>` to your bot.
+4. *(Optional)* Telegram bot integration *(currently not working — use the E2EE Web UI instead)*.
 
 ## Terminal Sharing Guide (`devcockpit wrap-shell`)
 
@@ -123,7 +123,7 @@ Pairing codes are **single-use** and expire after **5 minutes**. Multiple phones
 
 By default, `devcockpit` runs in local-only mode (`127.0.0.1:7433`) for maximum privacy. To access your workspace from your phone over the internet:
 
-### Option 1: Cloudflare Quick Tunnel *(No account or server needed)*
+### Option 1: One-Command Online Mode (`devcockpit online`) *(Recommended)*
 
 1. **Install `cloudflared`** *(skip if already installed)*:
    ```bash
@@ -136,15 +136,13 @@ By default, `devcockpit` runs in local-only mode (`127.0.0.1:7433`) for maximum 
    # Linux (Debian/Ubuntu)
    curl -fsSL https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64.deb -o /tmp/cloudflared.deb && sudo dpkg -i /tmp/cloudflared.deb
    ```
-2. **Start `devcockpit`** in Terminal 1:
+2. **Start `devcockpit` + Cloudflare Quick Tunnel in one command:**
    ```bash
-   devcockpit --relay ""
+   devcockpit online
    ```
-3. **Expose local port `7433`** in Terminal 2:
-   ```bash
-   cloudflared tunnel --url http://127.0.0.1:7433
-   ```
-4. Copy the generated `https://<random>.trycloudflare.com` URL and append `/pair/<sid>#<pubkey>` from Terminal 1's output. Traffic remains end-to-end encrypted with Noise NK (Cloudflare never sees the `#pubkey` fragment or decrypted terminal output).
+   `devcockpit online` runs first-time initialization if needed, starts the local daemon, opens a Cloudflare Quick Tunnel, and prints the ready-to-open `https://<random>.trycloudflare.com/pair/<sid>#<pubkey>` URL and 6-digit pairing code. Traffic remains end-to-end encrypted with Noise NK (Cloudflare never sees the `#pubkey` fragment or decrypted terminal output).
+
+*(Manual two-terminal method: run `devcockpit --relay ""` in Terminal 1 and `cloudflared tunnel --url http://127.0.0.1:7433` in Terminal 2.)*
 
 ### Option 2: Alternatives (No Cloudflare Required)
 
@@ -161,43 +159,9 @@ By default, `devcockpit` runs in local-only mode (`127.0.0.1:7433`) for maximum 
 
 ## Commands
 
-| Command / Flag / Env Var | Description | Example |
-| :--- | :--- | :--- |
-| `devcockpit` | Start in the foreground for the current workspace | `devcockpit` |
-| `devcockpit --daemon` | Run in the background for the workspace | `devcockpit --daemon` |
-| `devcockpit init` | Install shell hook, Telegram config, and print permission guidance | `devcockpit init` |
-| `devcockpit wrap-shell` | Wrap the current terminal PTY and attach it to the active daemon (invoked automatically by the IDE shell hook, or run manually in any terminal) | `devcockpit wrap-shell` |
-| `devcockpit pair` | Generate a fresh single-use 6-digit pairing code for adding another device (`alias: code`) | `devcockpit pair` |
-| `devcockpit status` | Show session, terminal, client, screen share, and wake lock status | `devcockpit status` |
-| `devcockpit stop` | Stop the active background session | `devcockpit stop` |
-| `devcockpit devices` | List paired browser devices and expiration status | `devcockpit devices` |
-| `devcockpit revoke <id>` | Disconnect and revoke a specific paired device | `devcockpit revoke dev_1234` |
-| `devcockpit lock` | Kill switch: stop screen share, lock input, revoke all devices | `devcockpit lock` |
-| `devcockpit uninstall` | Remove shell hook and local config/devices state | `devcockpit uninstall` |
-| `devcockpit help` | Show CLI commands and flags | `devcockpit help` |
-| `devcockpit screen start` / `stop` | Start or stop window screen sharing from CLI *(planned)* | `devcockpit screen start` |
-| `devcockpit keepawake` | Manage session wake lock behavior *(planned)* | `devcockpit keepawake` |
-| `--listen <addr>` | Override the local Web UI HTTP/WS listen address (default `127.0.0.1:7433`) | `devcockpit --listen 127.0.0.1:7434` |
-| `--relay <url>` | Use a custom/self-hosted relay server (`""` disables relay for local-only mode) | `devcockpit --relay ""` |
-| `DEVCOCKPIT_RELAY_URL` | Environment variable to override the default relay URL | `DEVCOCKPIT_RELAY_URL=wss://relay.example.com devcockpit` |
-| `DEVCOCKPIT_IDE_HOOK` | Internal env var set by the IDE extension to enable the hook | *(managed automatically)* |
+All CLI commands, flags, environment variables, `devcockpit-relay` options, and Telegram commands—along with how each works—are documented in **[commands.md](commands.md)**.
 
-## Telegram Commands
-
-> **Privacy note:** Telegram messages are **plaintext on Telegram's servers**. Use the Web UI for sensitive terminal output or keys.
-
-| Command | Description |
-| :--- | :--- |
-| `/pair <code>` | Pair your Telegram account using the single-use terminal code |
-| `/status` | Show active workspace, terminals, and screen share state |
-| `/stop` | Stop the active screen share or session |
-| `/keepawake on\|off` | Toggle session wake lock *(planned)* |
-| `/lock` | Kill switch: stop screen share, lock remote input, revoke devices |
-| `/revoke` | Revoke all paired devices |
-| `/screen start` | Start IDE window screen sharing and return a Web UI link *(planned)* |
-| `/screen stop` | Stop IDE window screen sharing *(planned)* |
-| Inline terminal buttons | Switch which workspace terminal receives your messages |
-| Confirmation prompt | Ask for confirmation before running dangerous commands (e.g. `rm -rf`) |
+> **Service Notice:** Telegram services are currently not working. Use the E2EE Web UI instead.
 
 ## Screen Sharing and Control
 
@@ -228,20 +192,38 @@ By default, `devcockpit` runs in local-only mode (`127.0.0.1:7433`) for maximum 
 
 ## Uninstall
 
-1. Run the built-in uninstaller first to remove the shell hook, local config and keys, and the IDE extension (it will ask before deleting `~/.devcockpit/audit.log`):
+1. **Stop any running Go daemon** (and optionally revoke all paired devices):
+   ```bash
+   devcockpit lock
+   devcockpit stop
+   ```
+2. **Remove shell hooks and runtime config/device state:**
    ```bash
    devcockpit uninstall
    ```
-2. Remove the installed package:
+   *(Removes `# >>> devcockpit >>>` hooks from `~/.zshrc`, `~/.bashrc`, and PowerShell `$PROFILE`, plus `config.json`, `devices.json`, and `ext.addr`.)*
+3. **Remove binaries, IDE extensions, and remaining `~/.devcockpit/` data (`identity.key`, `audit.log`, `danger.json`):**
    ```bash
-   # macOS
-   brew uninstall devcockpit
+   # macOS / Linux (source build)
+   rm -f "$HOME/.local/bin/devcockpit" "$HOME/.local/bin/devcockpit-helper-macos"
+   # Or if installed to /usr/local/bin:
+   # sudo rm -f /usr/local/bin/devcockpit /usr/local/bin/devcockpit-helper-macos
+   rm -f "$HOME/.vscode/extensions/devcockpit.devcockpit-companion-0.1.0" \
+         "$HOME/.cursor/extensions/devcockpit.devcockpit-companion-0.1.0" \
+         "$HOME/.windsurf/extensions/devcockpit.devcockpit-companion-0.1.0" \
+         "$HOME/.antigravity/extensions/devcockpit.devcockpit-companion-0.1.0"
+   rm -rf "$HOME/.devcockpit"
    ```
    ```powershell
-   # Windows
-   winget uninstall <Org>.DevCockpit
+   # Windows (PowerShell)
+   Remove-Item -Recurse -Force "$env:LOCALAPPDATA\devcockpit" -ErrorAction SilentlyContinue
+   Remove-Item -Recurse -Force "$env:USERPROFILE\.devcockpit" -ErrorAction SilentlyContinue
    ```
-3. Verify the shell hook is gone by checking `~/.zshrc`, `~/.bashrc`, or PowerShell `$PROFILE` for any remaining `devcockpit` block.
+   *(If installed via a package manager: `brew uninstall devcockpit` on macOS or `winget uninstall <Org>.DevCockpit` on Windows.)*
+4. **Optional extras** (only if you installed them):
+   - **Self-hosted relay (Docker Compose):** `docker compose -f deploy/docker-compose.yml down -v`
+   - **Cloudflare Tunnel:** `brew uninstall cloudflared` (macOS), `winget uninstall Cloudflare.cloudflared` (Windows), or `sudo dpkg -r cloudflared` (Debian/Ubuntu).
+   - See [INSTALL.md](INSTALL.md#8-uninstall) for the complete step-by-step uninstall checklist.
 
 ## Troubleshooting
 

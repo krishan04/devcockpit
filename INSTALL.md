@@ -170,6 +170,7 @@ devcockpit init
    - The hook is a **complete no-op** unless `DEVCOCKPIT_IDE_HOOK=1` is set by the IDE companion extension. When active, it runs `exec devcockpit wrap-shell` so every new IDE terminal automatically connects to your `devcockpit` daemon.
 2. **Optional Telegram Bot Token**:
    - Paste a bot token from `@BotFather` or press Enter to skip.
+   - **Service Notice:** **Telegram services are currently not working.** Use the E2EE Web UI instead.
    - Note that Telegram messages are plaintext on Telegram's servers; use the E2EE Web UI for sensitive output.
 
 ### Grant macOS Privacy Permissions *(macOS only)*
@@ -245,7 +246,7 @@ DEVCOCKPIT_RELAY_URL=ws://127.0.0.1:8443 devcockpit
 
 Because `devcockpit` defaults to local-only (`127.0.0.1:7433`), you can expose it over HTTPS/WSS to your phone on cellular data using a tunnel in a second terminal:
 
-#### Option 1: Cloudflare Quick Tunnel *(Free, no account required)*
+#### Option 1: One-Command Cloudflare Quick Tunnel (`devcockpit online`) *(Free, no account required)*
 
 If `cloudflared` is not installed yet:
 
@@ -260,13 +261,15 @@ winget install Cloudflare.cloudflared
 curl -fsSL https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64.deb -o /tmp/cloudflared.deb && sudo dpkg -i /tmp/cloudflared.deb
 ```
 
-Start `devcockpit` in Terminal 1, then run in Terminal 2:
+Run `devcockpit online` in your project directory:
 
 ```bash
-cloudflared tunnel --url http://127.0.0.1:7433
+devcockpit online
 ```
 
-Take the printed `https://<random>.trycloudflare.com` URL and append the `/pair/<sid>#<pubkey>` path printed by `devcockpit` (or open the root tunnel URL directly). All terminal traffic remains end-to-end encrypted via Noise NK (`#pubkey` stays in your browser fragment and is never sent to Cloudflare).
+This runs first-time `init` if needed, starts the local daemon, opens a Cloudflare Quick Tunnel, and prints the ready-to-open `https://<random>.trycloudflare.com/pair/<sid>#<pubkey>` URL and 6-digit pairing code. Press `Ctrl+C` to stop both `devcockpit` and `cloudflared`.
+
+*(Alternatively, run `devcockpit --relay "" --listen 127.0.0.1:7433` in Terminal 1 and `cloudflared tunnel --url http://127.0.0.1:7433` in Terminal 2.)* All terminal traffic remains end-to-end encrypted via Noise NK (`#pubkey` stays in your browser fragment and is never sent to Cloudflare).
 
 #### Option 2: Alternatives Without Cloudflare
 
@@ -288,13 +291,16 @@ devcockpit --daemon --relay ""
 Manage the active session and paired devices:
 
 ```bash
-devcockpit pair                # Generate a fresh 6-digit pairing code to add another device
+devcockpit pair                # Generate a fresh 6-digit pairing code (alias: devcockpit code)
 devcockpit status              # Show active terminals, clients, screen share, and wake lock state
 devcockpit devices             # List paired devices with status and expiration
 devcockpit revoke <device-id>  # Immediately disconnect and revoke a single device
 devcockpit lock                # Kill switch: stop screen share, lock input, revoke all devices
 devcockpit stop                # Gracefully stop the background daemon
+devcockpit help                # Show CLI commands and flags (alias: -h, --help)
 ```
+
+For full explanations and how each command works, see **[commands.md](commands.md)**.
 
 ---
 
@@ -352,15 +358,57 @@ go test -tags=livee2e ./cmd/devcockpit
 
 ## 8. Uninstall
 
-1. Remove the shell hook, `~/.devcockpit/config.json`, `devices.json`, and `ext.addr`:
+1. **Stop the running Go daemon** and revoke paired devices:
+   ```bash
+   devcockpit lock
+   devcockpit stop
+   ```
+
+2. **Remove the shell hook, `config.json`, `devices.json`, and `ext.addr`:**
    ```bash
    devcockpit uninstall
    ```
-   *(Your `identity.key` and `audit.log` in `~/.devcockpit/` are preserved unless you remove `~/.devcockpit` manually.)*
-2. Remove the installed binaries and IDE extension symlink:
-   ```bash
-   rm -f "$HOME/.local/bin/devcockpit" "$HOME/.local/bin/devcockpit-helper-macos"
-   # Or if installed to /usr/local/bin:
-   # sudo rm -f /usr/local/bin/devcockpit /usr/local/bin/devcockpit-helper-macos
-   rm -f "$HOME/.vscode/extensions/devcockpit.devcockpit-companion-0.1.0"
-   ```
+   *(Your `identity.key`, `audit.log`, and `danger.json` in `~/.devcockpit/` are preserved unless you remove `~/.devcockpit` in Step 4.)*
+
+3. **Remove the installed Go & native sidecar binaries:**
+   - **macOS / Linux:**
+     ```bash
+     rm -f "$HOME/.local/bin/devcockpit" "$HOME/.local/bin/devcockpit-helper-macos"
+     # Or if installed to /usr/local/bin:
+     # sudo rm -f /usr/local/bin/devcockpit /usr/local/bin/devcockpit-helper-macos
+     ```
+   - **Windows (PowerShell):**
+     ```powershell
+     Remove-Item -Recurse -Force "$env:LOCALAPPDATA\devcockpit" -ErrorAction SilentlyContinue
+     ```
+
+4. **Remove IDE companion extension symlinks and remaining `~/.devcockpit/` data:**
+   - **macOS / Linux:**
+     ```bash
+     rm -f "$HOME/.vscode/extensions/devcockpit.devcockpit-companion-0.1.0" \
+           "$HOME/.cursor/extensions/devcockpit.devcockpit-companion-0.1.0" \
+           "$HOME/.windsurf/extensions/devcockpit.devcockpit-companion-0.1.0" \
+           "$HOME/.antigravity/extensions/devcockpit.devcockpit-companion-0.1.0"
+     rm -rf "$HOME/.devcockpit"
+     ```
+   - **Windows (PowerShell):**
+     ```powershell
+     Remove-Item -Recurse -Force "$env:USERPROFILE\.devcockpit" -ErrorAction SilentlyContinue
+     ```
+
+5. **Optional components** (only if you set them up):
+   - **Self-hosted Relay & TURN (Docker Compose):**
+     ```bash
+     docker compose -f deploy/docker-compose.yml down -v
+     ```
+   - **Cloudflare Tunnel (`cloudflared`):**
+     ```bash
+     # macOS
+     brew uninstall cloudflared
+     # Linux (Debian/Ubuntu)
+     sudo dpkg -r cloudflared
+     ```
+     ```powershell
+     # Windows (PowerShell)
+     winget uninstall Cloudflare.cloudflared
+     ```
