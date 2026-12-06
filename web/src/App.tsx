@@ -41,6 +41,8 @@ interface TermTab {
 interface PlanUpdate {
   path: string;
   title: string;
+  project?: string;
+  source?: string;
   content: string;
   updated_at?: number;
 }
@@ -101,6 +103,7 @@ export function App() {
   const [cursorPos, setCursorPos] = useState<{ x: number; y: number } | null>(null);
   const [mobileInputText, setMobileInputText] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
+  const [selectedProject, setSelectedProject] = useState<string>("all");
   const [displayLimit, setDisplayLimit] = useState(25);
   const [planViewMode, setPlanViewMode] = useState<"compiled" | "raw">("compiled");
   const [copiedPairCode, setCopiedPairCode] = useState(false);
@@ -547,11 +550,21 @@ export function App() {
 
   const selectedPlan = selectedPlanPath ? plans.find((p) => p.path === selectedPlanPath) : null;
 
+  const projectCounts = plans.reduce<Record<string, number>>((acc, p) => {
+    const proj = p.project || "Workspace";
+    acc[proj] = (acc[proj] || 0) + 1;
+    return acc;
+  }, {});
+  const projectNames = Object.keys(projectCounts).sort((a, b) => projectCounts[b] - projectCounts[a] || a.localeCompare(b));
+
   const filteredPlans = plans.filter((p) => {
+    const proj = p.project || "Workspace";
+    if (selectedProject !== "all" && proj !== selectedProject) return false;
     if (!searchQuery.trim()) return true;
     const q = searchQuery.toLowerCase();
     return (
       (p.title && p.title.toLowerCase().includes(q)) ||
+      (p.project && p.project.toLowerCase().includes(q)) ||
       (p.path && p.path.toLowerCase().includes(q)) ||
       (p.content && p.content.toLowerCase().includes(q))
     );
@@ -883,7 +896,7 @@ export function App() {
           </div>
 
           {!selectedPlan && (
-            <div style={{ padding: "12px 16px", borderBottom: "1px solid var(--border-hairline)", display: "flex", justifyContent: "center" }}>
+            <div style={{ padding: "12px 16px", borderBottom: "1px solid var(--border-hairline)", display: "flex", flexDirection: "column", alignItems: "center", gap: 8 }}>
               <div style={{ width: "100%", maxWidth: 760, position: "relative", display: "flex", alignItems: "center", gap: 8 }}>
                 <div style={{ position: "relative", flex: 1 }}>
                   <IconSearch
@@ -902,7 +915,7 @@ export function App() {
                     className="dc-input"
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder="Search plans"
+                    placeholder="Search plans by title, project, or content"
                     style={{ width: "100%", paddingLeft: 36, paddingRight: searchQuery ? 36 : 12 }}
                   />
                   {searchQuery && (
@@ -918,6 +931,29 @@ export function App() {
                   )}
                 </div>
               </div>
+              {projectNames.length > 1 && (
+                <div style={{ width: "100%", maxWidth: 760, display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                  <Button
+                    variant="toggle"
+                    size="sm"
+                    pressed={selectedProject === "all"}
+                    onClick={() => setSelectedProject("all")}
+                  >
+                    All <span className="tabular-nums" style={{ opacity: 0.75 }}>{plans.length}</span>
+                  </Button>
+                  {projectNames.map((proj) => (
+                    <Button
+                      key={proj}
+                      variant="toggle"
+                      size="sm"
+                      pressed={selectedProject === proj}
+                      onClick={() => setSelectedProject(proj)}
+                    >
+                      {proj} <span className="tabular-nums" style={{ opacity: 0.75 }}>{projectCounts[proj]}</span>
+                    </Button>
+                  ))}
+                </div>
+              )}
             </div>
           )}
 
@@ -938,9 +974,14 @@ export function App() {
                     }}
                   >
                     <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 8, flexWrap: "wrap", gap: 12 }}>
-                      <h2 style={{ margin: 0, fontSize: 20, fontWeight: 500, color: "var(--text-primary)", letterSpacing: "-0.01em" }}>
-                        {selectedPlan.title || selectedPlan.path.split("/").pop()}
-                      </h2>
+                      <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+                        <h2 style={{ margin: 0, fontSize: 20, fontWeight: 500, color: "var(--text-primary)", letterSpacing: "-0.01em" }}>
+                          {selectedPlan.title || selectedPlan.path.split("/").pop()}
+                        </h2>
+                        {selectedPlan.project && (
+                          <span className="dc-project-badge">{selectedPlan.project}</span>
+                        )}
+                      </div>
                       <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
                         <span
                           className="tabular-nums"
@@ -1099,9 +1140,12 @@ export function App() {
                           onClick={() => setSelectedPlanPath(p.path)}
                         >
                           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, marginBottom: 6 }}>
-                            <span style={{ fontSize: 15, fontWeight: 500, color: "var(--text-primary)" }}>
-                              {p.title || p.path.split("/").pop()}
-                            </span>
+                            <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
+                              <span className="dc-project-badge">{p.project || "Workspace"}</span>
+                              <span style={{ fontSize: 15, fontWeight: 500, color: "var(--text-primary)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                                {p.title || p.path.split("/").pop()}
+                              </span>
+                            </div>
                             <span className="tabular-nums" style={{ fontSize: 12, color: "var(--text-muted)", flexShrink: 0 }}>
                               {p.updated_at ? new Date(p.updated_at).toLocaleString() : "Recently updated"}
                             </span>
