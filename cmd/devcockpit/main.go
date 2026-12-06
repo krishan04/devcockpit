@@ -109,6 +109,7 @@ Commands:
   stop                               Stop the active background daemon
   lock                               Kill switch: stop screen share, disable control, revoke all devices
   wrap-shell                         Attach the current terminal PTY to the active devcockpit session
+  online                             Initialize (if needed), start daemon, and open a Cloudflare Quick Tunnel
   init                               Install shell hook, IDE extension, and optional Telegram config
   uninstall                          Remove shell hook and local state
   help                               Show this help message
@@ -155,6 +156,9 @@ func main() {
 		case "wrap-shell":
 			runWrapShell()
 			return
+		case "online":
+			runOnline(os.Args[2:])
+			return
 		}
 	}
 
@@ -180,12 +184,30 @@ func main() {
 		return
 	}
 
+	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer cancel()
+
+	runDaemon(ctx, cancel, daemonOptions{
+		listenAddr: *listenFlag,
+		relayURL:   *relayFlag,
+		relaySet:   isFlagPassed("relay"),
+	})
+}
+
+type daemonOptions struct {
+	listenAddr string
+	relayURL   string
+	relaySet   bool
+	onReady    func(ctx context.Context, actualAddr string, pairing *security.Pairing)
+}
+
+func runDaemon(ctx context.Context, cancel context.CancelFunc, opts daemonOptions) {
 	cfg, err := config.Load("")
 	if err != nil {
 		log.Fatalf("load config: %v", err)
 	}
-	if isFlagPassed("relay") {
-		cfg.RelayURL = *relayFlag
+	if opts.relaySet {
+		cfg.RelayURL = opts.relayURL
 	}
 
 	identity, err := security.LoadOrCreateIdentityKey("")
@@ -207,9 +229,6 @@ func main() {
 	if err != nil {
 		log.Fatalf("pairing: %v", err)
 	}
-
-	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer cancel()
 
 	wake := power.NewWakeManager(cfg.LowBatteryPct)
 	wake.SetEnabled(cfg.KeepAwake)
@@ -321,7 +340,7 @@ func main() {
 				st.mu.RLock()
 				sid := st.pairing.SessionID
 				st.mu.RUnlock()
-				return fmt.Sprintf("Screen share active. Open your paired Web UI: http://%s/s/%s", *listenFlag, sid)
+				return fmt.Sprintf("Screen share active. Open your paired Web UI: http://%s/s/%s", opts.listenAddr, sid)
 			},
 			OnScreenStop: func() string {
 				st.stopScreenShare()
@@ -426,9 +445,9 @@ func main() {
 	mux.HandleFunc("/ws/client", st.handleClientWS)
 	mux.Handle("/", web.StaticHandler())
 
-	ln, err := net.Listen("tcp", *listenFlag)
+	ln, err := net.Listen("tcp", opts.listenAddr)
 	if err != nil {
-		log.Fatalf("listen %s: %v", *listenFlag, err)
+		log.Fatalf("listen %s: %v", opts.listenAddr, err)
 	}
 	actualAddr := ln.Addr().String()
 	srv := &http.Server{Handler: mux}
@@ -448,6 +467,10 @@ func main() {
 		fmt.Printf("Relay Web UI (Noise NK static pubkey in #fragment): %s\n", relayWebURL)
 	} else {
 		fmt.Println("Relay disabled (local mode)")
+	}
+
+	if opts.onReady != nil {
+		go opts.onReady(ctx, actualAddr, pairing)
 	}
 
 	if err := srv.Serve(ln); err != nil && err != http.ErrServerClosed {
